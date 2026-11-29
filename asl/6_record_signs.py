@@ -13,7 +13,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from asl_core import DYNAMIC_SIGNS, HandReader, landmarks_to_pixels, make_video_detector
+from asl_core import (
+    DYNAMIC_SIGNS,
+    HandPair,
+    HandReader,
+    PairHandReader,
+    landmarks_to_pixels,
+    make_video_detector,
+)
 from sign_recordings import (
     empty_recording,
     load_recording,
@@ -45,6 +52,9 @@ def show_frame(frame, landmarks, lines, color):
     """Draw a mirrored preview and return the key pressed. The detector saw the unflipped frame."""
     preview = cv2.flip(frame, 1)
     height, width = preview.shape[:2]
+    if isinstance(landmarks, HandPair):
+        count = sum(hand is not None for hand in landmarks.slots)
+        lines = [*lines, f"Hands tracked: {count}/2"]
     for landmark in landmarks or []:
         x = int(round((1 - landmark.x) * (width - 1)))
         y = int(round(landmark.y * (height - 1)))
@@ -79,7 +89,10 @@ def record_clip(reader, sign, clip_number):
         while time.monotonic() < phase_end:
             frame, landmarks = reader.read()
             height, width = frame.shape[:2]
-            points = landmarks_to_pixels(landmarks, width, height) if landmarks else None
+            if isinstance(landmarks, HandPair):
+                points = landmarks.pixels(width, height)
+            else:
+                points = landmarks_to_pixels(landmarks, width, height) if landmarks else None
             # A missing hand is stored as NaN so every frame keeps its place in time.
             pixels.append(points if points is not None else np.full((21, 3), np.nan))
             seconds.append(time.monotonic() - clip_start)
@@ -102,11 +115,13 @@ def record_sign(reader, sign):
                 return None
 
 
-def load_session(path, session_id, signer_id, signs):
+def load_session(path, session_id, signer_id, signs, paired=False):
     """Return a saved session as a dict of arrays, or empty arrays for a new session."""
     if not path.exists():
-        return empty_recording(session_id, signer_id, signs)
+        return empty_recording(session_id, signer_id, signs, paired)
     session = load_recording(path, DYNAMIC_SIGNS)
+    if (session["pixels"].ndim == 4) != paired:  # noqa: PLR2004 - frames, slots, points, xyz
+        raise ValueError("Resume with the original hand layout or choose a new session ID.")
     metadata = recording_metadata(session)
     if metadata["session_id"] != session_id or metadata["signer_id"] != signer_id:
         raise ValueError("Session/signer identity differs from the saved recording.")
@@ -126,9 +141,9 @@ def add_clips(session, sign, clips):
     session["clip_signs"] = np.concatenate([session["clip_signs"], [sign] * len(clips)])
 
 
-def record_session(reader, path, signs, session_id, signer_id):
+def record_session(reader, path, signs, session_id, signer_id, paired=False):
     """Record every unfinished sign, saving after each so quitting loses at most one sign."""
-    session = load_session(path, session_id, signer_id, signs)
+    session = load_session(path, session_id, signer_id, signs, paired)
     for position, sign in enumerate(signs, start=1):
         if sign in session["clip_signs"]:
             continue
@@ -156,6 +171,7 @@ def main():
         "--signer", required=True, type=recording_identifier, help="Opaque signer ID"
     )
     parser.add_argument("--session-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--two-hands", action="store_true", help="Track one or both hand slots.")
     parser.add_argument(
         "--signs", nargs="+", choices=DYNAMIC_SIGNS, required=True,
         help="Record only these signs, such as: --signs thank_you no_sign",
@@ -165,15 +181,16 @@ def main():
         parser.error("--signs must not contain duplicate labels.")
     path = session_path(args.session_dir, args.session)
     # Validate resume metadata before opening a camera.
-    load_session(path, args.session, args.signer, args.signs)
+    load_session(path, args.session, args.signer, args.signs, args.two_hands)
 
     cap = cv2.VideoCapture(0)
     try:
         if not cap.isOpened():
             raise RuntimeError("Could not open webcam 0.")
-        with make_video_detector(BASE_DIR / "hand_landmarker.task") as detector:
-            reader = HandReader(cap, detector)
-            record_session(reader, path, args.signs, args.session, args.signer)
+        count = 2 if args.two_hands else 1
+        with make_video_detector(BASE_DIR / "hand_landmarker.task", count) as detector:
+            reader = PairHandReader(cap, detector) if args.two_hands else HandReader(cap, detector)
+            record_session(reader, path, args.signs, args.session, args.signer, args.two_hands)
     finally:
         cap.release()
         cv2.destroyAllWindows()

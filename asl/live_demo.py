@@ -8,8 +8,10 @@ from pathlib import Path
 import cv2
 
 from .asl_core import (
+    PAIR_RECIPE_VERSION,
     HandReader,
     HybridRecognizer,
+    PairHandReader,
     check_model_bundle,
     check_sign_bundle,
     make_video_detector,
@@ -59,13 +61,16 @@ class LiveDemo:
         self.error = None
         self.model_error = model_error
         self.stopping = threading.Event()
+        self.paired = (recognizer.sign_bundle or {}).get("recipe_version") == PAIR_RECIPE_VERSION
 
     def run_camera(self):
         """Reconnect on camera loss; shutdown interrupts the retry delay."""
         if self.stopping.is_set():
             return
         try:
-            with make_video_detector(BASE_DIR / "hand_landmarker.task") as detector:
+            path = BASE_DIR / "hand_landmarker.task"
+            options = {"num_hands": 2} if self.paired else {}
+            with make_video_detector(path, **options) as detector:
                 while not self.stopping.is_set():
                     self._stream_until_camera_stops(detector)
                     if not self.stopping.is_set():
@@ -80,7 +85,7 @@ class LiveDemo:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             if not cap.isOpened():
                 return
-            reader = HandReader(cap, detector)
+            reader = PairHandReader(cap, detector) if self.paired else HandReader(cap, detector)
             while not self.stopping.is_set():
                 try:
                     frame, landmarks = reader.read()

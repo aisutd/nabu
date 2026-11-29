@@ -25,12 +25,18 @@ VOTE_WINDOW = 7
 MIN_VOTES = 4
 
 # Moving signs. "no_sign" covers moves that aren't words, like changing between letters.
-DYNAMIC_SIGNS = ["hello", "thank_you", "yes", "no", "no_sign", "happy", "birthday"]
+DYNAMIC_SIGNS = ["hello", "thank_you", "yes", "no", "no_sign", "happy", "birthday", "more"]
 SEQUENCE_FRAMES = 20
 FRAME_FEATURE_COUNT = FEATURE_COUNT + 2  # hand shape, plus the wrist's path
 # Dynamic boundaries and rejection rules are versioned separately from static letters.
 SIGN_RECIPE_VERSION = 3
 SIGN_FEATURE_COUNT = SEQUENCE_FRAMES * FRAME_FEATURE_COUNT
+PAIR_RECIPE_VERSION = 4
+HAND_SLOTS = ("Left", "Right")  # Detector labels on unflipped frames, not anatomical claims.
+PAIR_SHAPE = (len(HAND_SLOTS), 21, 3)
+# Two handshape/path vectors, two visibility flags, and the signed XY wrist separation.
+PAIR_FRAME_WIDTH = 2 * FRAME_FEATURE_COUNT + 4
+PAIR_FEATURE_COUNT = SEQUENCE_FRAMES * PAIR_FRAME_WIDTH
 MIN_SEQUENCE_FRAMES = 2
 MIN_SIGN_CLASSES = 2  # at least one supported word and no_sign
 # Hand speed is measured in hand-sizes per second, so distance from the camera doesn't matter.
@@ -214,12 +220,12 @@ class VoteSmoother:
         return winner if votes >= self.min_votes else None
 
 
-def make_video_detector(model_path):
+def make_video_detector(model_path, num_hands=1):
     """Return a hand detector that processes frames in order on the calling thread."""
     options = vision.HandLandmarkerOptions(
         base_options=python.BaseOptions(model_asset_path=str(model_path)),
         running_mode=vision.RunningMode.VIDEO,
-        num_hands=1,
+        num_hands=num_hands,
         min_hand_detection_confidence=DETECTION_CONFIDENCE,
     )
     return vision.HandLandmarker.create_from_options(options)
@@ -235,6 +241,10 @@ class HandReader:
 
     def read(self):
         """Return the next frame and its landmarks, or None for landmarks if no hand is found."""
+        frame, result = self._detect()
+        return frame, result.hand_landmarks[0] if result.hand_landmarks else None
+
+    def _detect(self):
         success, frame = self.cap.read()
         if not success:
             raise RuntimeError("Could not read from the webcam.")
@@ -243,7 +253,43 @@ class HandReader:
         # MediaPipe rejects repeated timestamps, and two frames can land in the same millisecond.
         self.last_timestamp = max(time.monotonic_ns() // 1_000_000, self.last_timestamp + 1)
         result = self.detector.detect_for_video(image, self.last_timestamp)
-        return frame, result.hand_landmarks[0] if result.hand_landmarks else None
+        return frame, result
+
+
+@dataclass(frozen=True)
+class HandPair:
+    slots: tuple
+
+    @classmethod
+    def from_result(cls, result):
+        slots = [None, None]
+        if len(result.hand_landmarks) != len(result.handedness):
+            return cls(tuple(slots))
+        for hand, categories in zip(result.hand_landmarks, result.handedness, strict=True):
+            label = categories[0].category_name if categories else None
+            if label not in HAND_SLOTS or slots[HAND_SLOTS.index(label)] is not None:
+                return cls((None, None))
+            slots[HAND_SLOTS.index(label)] = hand
+        return cls(tuple(slots))
+
+    def pixels(self, width, height):
+        pair = np.full(PAIR_SHAPE, np.nan, dtype=np.float32)
+        for slot, hand in enumerate(self.slots):
+            if hand is not None:
+                points = landmarks_to_pixels(hand, width, height)
+                if points is None or not usable_hand(points):
+                    return np.full_like(pair, np.nan)
+                pair[slot] = points
+        return pair
+
+    def __iter__(self):
+        return (point for hand in self.slots if hand for point in hand)
+
+
+class PairHandReader(HandReader):
+    def read(self):
+        frame, result = self._detect()
+        return frame, HandPair.from_result(result)
 
 
 def hand_size(points):
@@ -303,6 +349,63 @@ def mirror_sequence_features(features):
     return frames.reshape(len(features), -1)
 
 
+def pair_sequence_features(segment):
+    """Keep each visible hand's shape/path plus relative XY position between the wrists."""
+    points = np.asarray(segment, dtype=np.float64)
+    if points.shape[1:] != PAIR_SHAPE or len(points) < MIN_SEQUENCE_FRAMES:
+        return None
+    blocks, present = [], []
+    for hand in points.transpose(1, 0, 2, 3):
+        missing = np.isnan(hand).all()
+        present.append(int(not missing))
+        if missing:
+            blocks.append(np.zeros((SEQUENCE_FRAMES, FRAME_FEATURE_COUNT)))
+        else:
+            features = sequence_features(hand)
+            if features is None:
+                return None
+            blocks.append(features.reshape(SEQUENCE_FRAMES, FRAME_FEATURE_COUNT))
+    if not any(present):
+        return None
+    separation = np.zeros((SEQUENCE_FRAMES, 2))
+    if all(present):
+        scale = np.median(np.linalg.norm(points[:, :, 9] - points[:, :, 0], axis=-1))
+        delta = (points[:, 1, 0, :2] - points[:, 0, 0, :2]) / scale
+        positions = np.linspace(0, len(points) - 1, SEQUENCE_FRAMES)
+        separation = np.column_stack([np.interp(positions, np.arange(len(points)), d)
+                                      for d in delta.T])
+    vector = np.column_stack([*blocks, np.tile(present, (SEQUENCE_FRAMES, 1)), separation])
+    if not np.isfinite(vector).all() or np.any(np.abs(vector) > np.finfo(np.float32).max):
+        return None
+    return vector.astype(np.float32).ravel()
+
+
+def mirror_pair_features(features):
+    """Reflect each hand and exchange detector slots, including the wrist-to-wrist vector."""
+    frames = features.reshape(-1, SEQUENCE_FRAMES, PAIR_FRAME_WIDTH)
+    mirrored = frames.copy()
+    for destination, source in ((0, 1), (1, 0)):
+        start = source * FRAME_FEATURE_COUNT
+        block = frames[:, :, start:start + FRAME_FEATURE_COUNT].reshape(len(frames), -1)
+        start = destination * FRAME_FEATURE_COUNT
+        mirrored[:, :, start:start + FRAME_FEATURE_COUNT] = (
+            mirror_sequence_features(block).reshape(len(frames), SEQUENCE_FRAMES, -1)
+        )
+    mirrored[:, :, -4:-2] = frames[:, :, -4:-2][:, :, ::-1]
+    # Swapping slots reverses both separation axes; reflecting x reverses x again.
+    mirrored[:, :, -1] *= -1
+    return mirrored.reshape(len(features), -1)
+
+
+def check_hand_counts(bundle, labels):
+    counts = bundle.get("hand_counts")
+    if not isinstance(counts, dict) or set(counts) != set(labels):
+        raise ValueError("Missing per-label hand counts for the paired model.")
+    for values in counts.values():
+        if not isinstance(values, list) or not values or not set(values) <= {1, 2}:
+            raise ValueError("Invalid trained hand count.")
+
+
 class MotionSegmenter:
     """Watches hand speed and hands back each complete movement as a list of frames.
 
@@ -339,7 +442,7 @@ class MotionSegmenter:
         if points is None:
             self.cancel("missing_hand")
             return None
-        if not usable_hand(points):
+        if not self._usable(points):
             self.cancel("invalid_hand")
             return None
         points = np.array(points, dtype=np.float64, copy=True)
@@ -350,14 +453,21 @@ class MotionSegmenter:
         self.frames.append(points)
         return self._watch_for_end(now)
 
+    def _usable(self, points):
+        return usable_hand(points)
+
     def _update_speed(self, points, now):
         if self.previous is not None:
             previous_points, previous_time = self.previous
             seconds = max(now - previous_time, 1e-3)
-            moved = np.linalg.norm(points - previous_points, axis=1).mean()
-            raw_speed = moved / max(hand_size(points), MIN_HAND_SIZE) / seconds
+            raw_speed = self._distance(points, previous_points) / seconds
             self.speed = SPEED_SMOOTHING * raw_speed + (1 - SPEED_SMOOTHING) * self.speed
         self.previous = (points, now)
+
+    @staticmethod
+    def _distance(points, previous):
+        moved = np.linalg.norm(points - previous, axis=1).mean()
+        return moved / max(hand_size(points), MIN_HAND_SIZE)
 
     def _watch_for_start(self, points, now):
         self.recent.append(points)
@@ -419,13 +529,48 @@ class MotionSegmenter:
         self.still_since = None
 
 
+class PairMotionSegmenter(MotionSegmenter):
+    """Use the faster visible hand; do not stitch across a change of hand identity."""
+
+    def _usable(self, points):
+        if np.shape(points) != PAIR_SHAPE:
+            return False
+        visible = ~np.isnan(points).all(axis=(1, 2))
+        if not visible.any() or not all(usable_hand(hand) for hand in points[visible]):
+            return False
+        if self.previous is not None:
+            previous_visible = ~np.isnan(self.previous[0]).all(axis=(1, 2))
+            if not np.array_equal(previous_visible, visible):
+                self.cancel("hand_set_changed")
+            elif visible.all() and self._likely_slot_swap(points, self.previous[0]):
+                self.cancel("hand_identity_changed")
+        return True
+
+    @staticmethod
+    def _likely_slot_swap(points, previous):
+        wrists, old = points[:, 0, :2], previous[:, 0, :2]
+        assigned = np.linalg.norm(wrists - old, axis=1).sum()
+        exchanged = np.linalg.norm(wrists[::-1] - old, axis=1).sum()
+        # Require a hand-length advantage so wrists meeting at a crossing do not alone cancel.
+        return assigned - exchanged > sum(hand_size(hand) for hand in points)
+
+    @staticmethod
+    def _distance(points, previous):
+        return max(MotionSegmenter._distance(hand, old)
+                   for hand, old in zip(points, previous, strict=True) if np.isfinite(hand).all())
+
+
 def check_sign_bundle(bundle):
     """Raise an error if a saved sign model doesn't match the current sequence recipe."""
-    if not isinstance(bundle, dict) or bundle.get("recipe_version") != SIGN_RECIPE_VERSION:
+    if not isinstance(bundle, dict) or bundle.get("recipe_version") not in (
+        SIGN_RECIPE_VERSION, PAIR_RECIPE_VERSION
+    ):
         raise ValueError("This sign model uses an old recipe. Rerun 7_train_signs.py.")
     if bundle.get("sequence_frames") != SEQUENCE_FRAMES:
         raise ValueError("This sign model expects a different length. Rerun 7_train_signs.py.")
-    if bundle.get("feature_count") != SIGN_FEATURE_COUNT:
+    paired = bundle["recipe_version"] == PAIR_RECIPE_VERSION
+    width = PAIR_FEATURE_COUNT if paired else SIGN_FEATURE_COUNT
+    if bundle.get("feature_count") != width:
         raise ValueError("This sign model expects different features. Rerun 7_train_signs.py.")
     model = bundle.get("model")
     labels = bundle.get("labels", [])
@@ -439,8 +584,10 @@ def check_sign_bundle(bundle):
         or not callable(getattr(model, "predict_proba", None))
     ):
         raise ValueError("Sign model labels must match its classes and include no_sign.")
-    if getattr(model, "n_features_in_", SIGN_FEATURE_COUNT) != SIGN_FEATURE_COUNT:
+    if getattr(model, "n_features_in_", width) != width:
         raise ValueError("Sign model input width does not match the sequence recipe.")
+    if paired:
+        check_hand_counts(bundle, labels)
     expected = {"min_confidence": MIN_SIGN_CONFIDENCE, "min_margin": MIN_SIGN_MARGIN}
     if bundle.get("rejection_policy") != expected:
         raise ValueError("Sign model rejection policy differs. Rerun 7_train_signs.py.")
@@ -448,7 +595,8 @@ def check_sign_bundle(bundle):
 
 def sign_probabilities(bundle, segment):
     """Validate model output before treating it as a recognition decision."""
-    features = sequence_features(segment)
+    paired = bundle.get("recipe_version") == PAIR_RECIPE_VERSION
+    features = pair_sequence_features(segment) if paired else sequence_features(segment)
     if features is None:
         return None
     labels = bundle["labels"]
@@ -494,6 +642,10 @@ def recognize_sign(bundle, segment):
         chance = float(probabilities[best])
         margin = chance - float(probabilities[order[1]]) if len(order) > 1 else 0.0
         label = bundle["labels"][best]
+        if bundle.get("recipe_version") == PAIR_RECIPE_VERSION and label != NO_SIGN:
+            visible = np.isfinite(segment[0]).all(axis=(-2, -1))
+            if int(visible.sum()) not in bundle["hand_counts"][label]:
+                return SignResult("uncertain", label, chance, "untrained_hand_count")
         if chance < MIN_SIGN_CONFIDENCE or margin < MIN_SIGN_MARGIN:
             return SignResult("uncertain", label, chance, "ambiguous_prediction")
         status = "no_sign" if label == NO_SIGN else "recognized"
@@ -539,6 +691,33 @@ class ExerciseVerifier:
         return ExerciseVerification(attempt.attempt_id, target, outcome)
 
 
+class PhraseVerifier:
+    """Verify an ordered exercise from consecutive completed, isolated word attempts."""
+
+    def __init__(self, targets, supported_signs, after_attempt_id=0):
+        self.targets = tuple(targets)
+        self.verifier = ExerciseVerifier(supported_signs, after_attempt_id)
+        if not self.targets or not set(self.targets) <= self.verifier.supported_signs:
+            raise ValueError("Every word in a phrase must be a supported target.")
+        self.position = 0
+
+    def verify(self, attempt):
+        phrase = " ".join(self.targets)
+        if self.position == len(self.targets):
+            return ExerciseVerification(attempt.attempt_id, phrase, "already_complete")
+        if attempt.attempt_id > self.verifier.last_consumed_id + 1:
+            self.position = 0  # An unseen attempt breaks the sequence.
+        result = self.verifier.verify(self.targets[self.position], attempt)
+        outcome = result.outcome
+        if outcome == "match":
+            self.position += 1
+            if self.position < len(self.targets):
+                outcome = "in_progress"
+        elif outcome != "duplicate":
+            self.position = 0
+        return ExerciseVerification(attempt.attempt_id, phrase, outcome)
+
+
 def display_name(sign):
     return sign.replace("_", " ").upper()
 
@@ -577,7 +756,8 @@ class HybridRecognizer:
     def __init__(self, letter_bundle, sign_bundle=None):
         self.letter_bundle = letter_bundle
         self.sign_bundle = sign_bundle
-        self.segmenter = MotionSegmenter()
+        paired = sign_bundle and sign_bundle.get("recipe_version") == PAIR_RECIPE_VERSION
+        self.segmenter = PairMotionSegmenter() if paired else MotionSegmenter()
         self.smoother = VoteSmoother()
         self.transcript = Transcript()
         self.last_letter = None
@@ -589,8 +769,13 @@ class HybridRecognizer:
         self.state = {}
 
     def update(self, landmarks, width, height, now):
+        pair = isinstance(landmarks, HandPair)
+        motion = landmarks.pixels(width, height) if pair else None
+        if pair:
+            visible = [hand for hand in landmarks.slots if hand]
+            landmarks = visible[0] if len(visible) == 1 else None
         points = landmarks_to_pixels(landmarks, width, height) if landmarks else None
-        segment = self.segmenter.update(points, now)
+        segment = self.segmenter.update(motion if pair else points, now)
         if self.segmenter.last_rejection is not None:
             self._record_attempt(SignResult("invalid", reason=self.segmenter.last_rejection))
             self.last_sign = None
@@ -610,7 +795,8 @@ class HybridRecognizer:
             model, letters = self.letter_bundle["model"], self.letter_bundle["labels"]
             predictions = predict_top3(model, letters, landmarks, width, height)
             self._read_letter(self.smoother.update(confident_letter(predictions)))
-        self._save_state(points, predictions)
+        observed = motion if pair and np.isfinite(motion).any() else points
+        self._save_state(observed, predictions)
 
     def _read_letter(self, stable_letter):
         """Add a letter once when it becomes steady; the same letter again needs a pause."""

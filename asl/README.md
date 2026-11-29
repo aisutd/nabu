@@ -1,10 +1,48 @@
 # ASL backend development
 
-The static letter model remains recipe version 2. Dynamic recognition uses a separate
-version 3 contract for completed, isolated movements. It remains an experimental,
-single-hand, landmark-only pipeline. No dynamic vocabulary is enabled without a trained
-compatible model. The collection labels in `DYNAMIC_SIGNS` are candidates, not a claim
-that those signs are supported reliably.
+Static letters use recipe version 2. Dynamic words use version 3 for single-hand models
+or version 4 for models trained on one or two visible hands. The trainer infers the
+recipe from the recording format. The live server selects the matching detector when
+it loads the model. Collection labels are pilot targets. Accuracy needs real recordings.
+
+## Dynamic word pilot
+
+Record `hello`, `thank_you`, `happy`, and `birthday` as individual signs. For a two-hand
+example the recorder also accepts `more`. Confirm the variants with an ASL signer.
+For the “happy birthday” exercise use the ordered targets `["happy", "birthday"]`.
+Each word needs its own quiet start and end. The internal `PhraseVerifier` consumes new
+attempt IDs from one recognizer, resets progress on mismatch, uncertainty, interruption
+or skipped attempts, and returns a single match when both words are completed in order.
+Start it with `PhraseVerifier(targets, model_labels, after_attempt_id=recognizer.attempt_count)`.
+Feed each newly completed attempt to `verify`. Continuous phrase recognition and HTTP
+exercise delivery are separate work.
+
+Stop the host-camera server before recording. Use a local folder outside OneDrive.
+Select the same vocabulary for each of at least two independent sessions. The following
+commands illustrate one session and a subsequent session holdout:
+
+```powershell
+$words = @('hello', 'thank_you', 'happy', 'birthday', 'more', 'no_sign')
+python -B asl/6_record_signs.py day1 --two-hands --signer signer01 --session-dir D:/NabuData/pilot --signs $words
+# On a separate occasion, record again with session ID day2.
+python -B asl/7_train_signs.py --session-dir D:/NabuData/pilot --signs $words --require-both more --train-sessions day1 --test-sessions day2 --output D:/NabuData/pilot/candidate.p --report D:/NabuData/pilot/report.json
+```
+
+Keep the participating hand(s) visible through both rests. The preview shows how many
+hands the detector can assign to slots. Include examples of unrelated motion with one
+and two hands in `no_sign`. With `--require-both more`, positive training clips for
+that label need two consistently visible hands. Held-out single-hand attempts remain in
+evaluation. Models reject a word if the number of visible hands was never observed for
+that label during training. Hand count alone cannot establish that both hands performed
+the sign correctly.
+
+Paired NPZ recordings have shape `(frames, 2, 21, 3)`. Slots follow the detector's Left
+and Right labels on the original camera image. A missing slot contains NaNs. An ambiguous
+assignment, a change in the visible slots, or a likely identity swap interrupts the
+attempt. Occlusion and crossed hands can therefore increase misses. Paired models see
+each hand's normalized shape and wrist travel, both visibility flags, and signed XY
+wrist separation. Training mirrors both hands together and exchanges slots. Version 3
+sessions and bundles retain their original layout. Use one recording layout per run.
 
 ## Current audit (2026-11-29)
 
@@ -26,7 +64,7 @@ that those signs are supported reliably.
 | Status | Meaning |
 | --- | --- |
 | `recognized` | A completed movement passes the current classifier rejection rules. |
-| `uncertain` | Probability or the gap between the top two classes is too small. |
+| `uncertain` | Low confidence, a small class margin, or an untrained visible-hand count. |
 | `no_sign` | The trained negative class wins. |
 | `invalid` | The movement's input features are unusable. |
 | `unavailable` | No dynamic model is loaded. |
@@ -45,8 +83,8 @@ new exercise, pass the recognizer's current `attempt_count` as `after_attempt_id
 earlier attempts cannot satisfy the new target.
 
 Technique feedback is always `None`. A confident match does not establish correct
-handshape, location, orientation, timing, or use of both hands. General two-hand and
-body-relative signing cannot be observed adequately with this detector.
+handshape, location, orientation, timing, or use of both hands. Face and body anchors
+are outside the recorded hand landmarks.
 
 ## Attempt boundaries and shared features
 
@@ -88,9 +126,7 @@ held-out signer to examine user variation. Keep validation sessions for threshol
 tuning separate from the final evaluation set, which should stay untouched until final
 evaluation. Include every target label and varied negatives in each evaluation partition.
 
-The following commands illustrate a possible one-word experiment, **not an approved
-vocabulary or instruction to start collection**. Run collection only after agreeing on
-data collection, and stop the existing backend before using its camera:
+For a legacy single-hand experiment, omit `--two-hands`:
 
 ```powershell
 # From the repository root, using a working environment with the existing dependencies:

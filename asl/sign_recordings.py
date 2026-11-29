@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 RECORDING_VERSION = 1
+PAIR_RECORDING_VERSION = 2
 LANDMARK_SHAPE = (21, 3)
 PHASE_COUNT = 3
 IDENTIFIER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
@@ -24,14 +25,15 @@ def session_path(directory, session_id):
     return Path(directory) / f"session_{recording_identifier(session_id)}.npz"
 
 
-def empty_recording(session_id, signer_id, signs):
+def empty_recording(session_id, signer_id, signs, paired=False):
+    shape = (2, *LANDMARK_SHAPE) if paired else LANDMARK_SHAPE
     return {
-        "pixels": np.empty((0, *LANDMARK_SHAPE), dtype=np.float32),
+        "pixels": np.empty((0, *shape), dtype=np.float32),
         "seconds": np.empty(0),
         "phase": np.empty(0, dtype=int),
         "clip": np.empty(0, dtype=int),
         "clip_signs": np.empty(0, dtype="<U64"),
-        "recording_version": np.array(RECORDING_VERSION),
+        "recording_version": np.array(PAIR_RECORDING_VERSION if paired else RECORDING_VERSION),
         "session_id": np.array(recording_identifier(session_id)),
         "signer_id": np.array(recording_identifier(signer_id)),
         "requested_signs": np.asarray(signs, dtype="<U64"),
@@ -73,8 +75,12 @@ def validate_recording(recording, allowed_signs, allow_legacy=False):
 def _validate_arrays(recording):
     pixels, seconds = recording["pixels"], recording["seconds"]
     phases, clips, labels = (recording[key] for key in ("phase", "clip", "clip_signs"))
-    if pixels.ndim != PHASE_COUNT or pixels.shape[1:] != LANDMARK_SHAPE:
-        raise ValueError("pixels must have shape (frames, 21, 3).")
+    version = recording.get("recording_version", RECORDING_VERSION)
+    if np.ndim(version) != 0:
+        raise ValueError("Invalid recording version.")
+    expected = (2, *LANDMARK_SHAPE) if version == PAIR_RECORDING_VERSION else LANDMARK_SHAPE
+    if pixels.ndim < 1 or pixels.shape[1:] != expected:
+        raise ValueError(f"Invalid pixels shape for this version; expected frames of {expected}.")
     frame_count = len(pixels)
     for key, values in (("seconds", seconds), ("phase", phases), ("clip", clips)):
         if values.shape != (frame_count,):
@@ -87,8 +93,8 @@ def _validate_arrays(recording):
 
 
 def _validate_numeric_values(pixels, seconds, phases, clips, labels):
-    valid_frames = np.isfinite(pixels).all(axis=(1, 2))
-    missing_frames = np.isnan(pixels).all(axis=(1, 2))
+    valid_frames = np.isfinite(pixels).all(axis=(-2, -1))
+    missing_frames = np.isnan(pixels).all(axis=(-2, -1))
     if not (valid_frames | missing_frames).all():
         raise ValueError("A frame must be finite or entirely NaN for a missing hand.")
     if not np.isfinite(seconds).all() or (seconds < 0).any():
@@ -121,7 +127,7 @@ def _validate_metadata(recording, allowed_signs, allow_legacy):
     if not all(key in recording for key in METADATA_FIELDS):
         raise ValueError("Recording metadata is incomplete.")
     version = recording["recording_version"]
-    if version.shape != () or version.dtype.kind not in "iu" or version != RECORDING_VERSION:
+    if version.dtype.kind not in "iu" or version not in (RECORDING_VERSION, PAIR_RECORDING_VERSION):
         raise ValueError("Unsupported recording version.")
     recording_identifier(scalar_text(recording, "session_id"))
     recording_identifier(scalar_text(recording, "signer_id"))

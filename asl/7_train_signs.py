@@ -22,14 +22,21 @@ from asl_core import (
     MIN_SIGN_CONFIDENCE,
     MIN_SIGN_MARGIN,
     NO_SIGN,
+    PAIR_FEATURE_COUNT,
+    PAIR_FRAME_WIDTH,
+    PAIR_RECIPE_VERSION,
+    PAIR_SHAPE,
     PRE_ROLL_FRAMES,
     SEED,
     SEQUENCE_FRAMES,
     SIGN_FEATURE_COUNT,
     SIGN_RECIPE_VERSION,
     MotionSegmenter,
+    PairMotionSegmenter,
     check_sign_bundle,
+    mirror_pair_features,
     mirror_sequence_features,
+    pair_sequence_features,
     recognize_sign,
     sequence_features,
 )
@@ -56,12 +63,13 @@ class Clip:
 
 def segment_clip(pixels, seconds, phases=None):
     """Run the live segmenter without turning a truncated clip into a completed sign."""
-    segmenter = MotionSegmenter()
+    paired = np.shape(pixels)[1:] == PAIR_SHAPE
+    segmenter = PairMotionSegmenter() if paired else MotionSegmenter()
     segments, eligible, rejections = [], [], []
     start_index = None
     for index, (points, now) in enumerate(zip(pixels, seconds, strict=True)):
         was_moving = segmenter.moving
-        hand = points if np.isfinite(points).all() else None
+        hand = points if paired or np.isfinite(points).all() else None
         segment = segmenter.update(hand, float(now))
         if not was_moving and segmenter.moving:
             start_index = max(0, index - PRE_ROLL_FRAMES + 1)
@@ -95,17 +103,22 @@ def load_session(directory, name, signs):
         clips.append(Clip(name, clip_id, str(sign), segments, eligible, rejections))
     if not clips:
         raise ValueError(f"Session {name} has no clips in the selected vocabulary.")
-    return {"metadata": metadata, "clips": clips}
+    return {"metadata": metadata, "clips": clips, "layout": session["pixels"].shape[1:]}
 
 
-def training_examples(clips, signs):
+def training_examples(clips, signs, require_both=()):
     """Ambiguous positive clips cannot teach the model which movement was the word."""
     features, labels = [], []
     excluded = Counter()
     for clip in clips:
         unambiguous = len(clip.segments) == 1 and clip.eligible == [True] and not clip.rejections
         chosen = clip.segments if clip.sign == NO_SIGN or unambiguous else []
-        vectors = [sequence_features(segment) for segment in chosen]
+        if clip.sign in require_both:
+            chosen = [s for s in chosen if s.shape[1:] == PAIR_SHAPE and np.isfinite(s).all()]
+        vectors = [
+            pair_sequence_features(s) if s.shape[1:] == PAIR_SHAPE else sequence_features(s)
+            for s in chosen
+        ]
         usable = [vector for vector in vectors if vector is not None]
         features.extend(usable)
         labels.extend([clip.sign] * len(usable))
@@ -120,6 +133,9 @@ def training_examples(clips, signs):
 def make_training_set(features, labels):
     """Augment only the training partition, after sessions/signers are separated."""
     rng = np.random.default_rng(SEED)
+    if features.shape[1] == PAIR_FEATURE_COUNT:
+        # Keep absence flags and absent hands exact; do not jitter those columns.
+        return np.concatenate([features, mirror_pair_features(features)]), np.tile(labels, 2)
     copies = [features, mirror_sequence_features(features)]
     for index in range(NOISE_COPIES):
         copies.append(copies[index] + rng.normal(0, NOISE_SIZE, features.shape))
@@ -136,8 +152,8 @@ def train(features, labels):
     return model
 
 
-def make_bundle(model, train_names, signs):
-    return {
+def make_bundle(model, train_names, signs, hand_counts=None):
+    bundle = {
         "model": model,
         "recipe_version": SIGN_RECIPE_VERSION,
         "sequence_frames": SEQUENCE_FRAMES,
@@ -150,6 +166,10 @@ def make_bundle(model, train_names, signs):
         "training_sessions": list(train_names),
         "selected_vocabulary": list(signs),
     }
+    if hand_counts is not None:
+        bundle.update(recipe_version=PAIR_RECIPE_VERSION, feature_count=PAIR_FEATURE_COUNT,
+                      hand_counts=hand_counts)
+    return bundle
 
 
 def _clip_outcome(clip, results):
@@ -260,6 +280,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-dir", type=Path, default=SESSION_DIR)
     parser.add_argument("--signs", nargs="+", required=True, choices=DYNAMIC_SIGNS)
+    parser.add_argument("--require-both", nargs="+", default=[], choices=DYNAMIC_SIGNS,
+                        help="Positive labels whose chosen variant requires two visible hands.")
     parser.add_argument("--train-sessions", nargs="+", type=recording_identifier)
     holdout = parser.add_mutually_exclusive_group(required=True)
     holdout.add_argument("--test-sessions", nargs="+", type=recording_identifier)
@@ -270,6 +292,8 @@ def parse_args():
     )
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing model/report")
     args = parser.parse_args()
+    if not set(args.require_both) <= set(args.signs) - {NO_SIGN}:
+        parser.error("--require-both must name selected positive labels.")
     if (
         len(args.signs) != len(set(args.signs))
         or NO_SIGN not in args.signs
@@ -308,6 +332,10 @@ def main():
     paths = sorted(args.session_dir.glob("session_*.npz"))
     selected = selected_session_files(paths, args)
     sessions = {name: load_session(args.session_dir, name, args.signs) for name in selected}
+    if len({session["layout"] for session in sessions.values()}) != 1:
+        raise ValueError("Choose sessions with the same hand layout for training and evaluation.")
+    if args.require_both and sessions[selected[0]]["layout"] != PAIR_SHAPE:
+        raise ValueError("--require-both needs sessions recorded with --two-hands.")
     train_names, test_names, signer_disjoint = select_split(
         sessions, args.train_sessions, args.test_sessions, args.test_signers
     )
@@ -316,13 +344,21 @@ def main():
     test_clips = [clip for name in test_names for clip in sessions[name]["clips"]]
     if set(args.signs) - {clip.sign for clip in test_clips}:
         raise ValueError("Held-out recordings must contain clips for every selected label.")
-    features, labels, excluded = training_examples(train_clips, args.signs)
-    bundle = make_bundle(train(features, labels), train_names, args.signs)
+    features, labels, excluded = training_examples(train_clips, args.signs, args.require_both)
+    hand_counts = None
+    if features.shape[1] == PAIR_FEATURE_COUNT:
+        flags = features.reshape(-1, SEQUENCE_FRAMES, PAIR_FRAME_WIDTH)[:, 0, -4:-2]
+        counts = flags.sum(axis=1).astype(int)
+        hand_counts = {label: sorted(set(counts[labels == label].tolist())) for label in args.signs}
+    bundle = make_bundle(train(features, labels), train_names, args.signs, hand_counts)
     check_sign_bundle(bundle)
     report = score(bundle, test_clips)
     report.update(
         _report_metadata(args, train_names, test_names, signer_disjoint, labels, excluded)
     )
+    report["recipe_version"] = bundle["recipe_version"]
+    report["training_hand_counts"] = hand_counts
+    report["require_both"] = args.require_both
     print(json.dumps(report, indent=2))
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
@@ -342,7 +378,7 @@ def _report_metadata(args, train_names, test_names, signer_disjoint, labels, exc
         "training_segments": dict(Counter(labels)), "recipe_version": SIGN_RECIPE_VERSION,
         "limitations": [
             "Classifier confidence does not assess signing technique.",
-            "A single tracked hand cannot represent general two-handed or body-relative signs.",
+            "Hand landmarks alone do not measure face or body-relative placement.",
             "These results apply to the supplied recordings, not untested users or settings.",
         ],
     }
