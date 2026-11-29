@@ -283,13 +283,30 @@ def parse_args():
     return args
 
 
-def main():
-    args = parse_args()
-    paths = sorted(args.session_dir.glob("session_*.npz"))
-    names = [path.stem.removeprefix("session_") for path in paths]
+def selected_session_files(paths, args):
+    files = {path.stem.removeprefix("session_"): path for path in paths}
+    names = list(files)
     if not names:
         raise FileNotFoundError(f"No landmark recordings in {args.session_dir}.")
     selected = names if args.test_signers else sorted(set(args.train_sessions + args.test_sessions))
+    # Match names from the directory listing before Windows resolves case-insensitive paths.
+    unknown = set(selected) - files.keys()
+    if unknown:
+        raise ValueError(f"Unknown session ID(s): {', '.join(sorted(unknown))}. Check spelling.")
+    identities = set()
+    for name in selected:
+        info = files[name].stat()
+        identity = (info.st_dev, info.st_ino)
+        if identity in identities:
+            raise ValueError("Different session IDs refer to the same recording file.")
+        identities.add(identity)
+    return selected
+
+
+def main():
+    args = parse_args()
+    paths = sorted(args.session_dir.glob("session_*.npz"))
+    selected = selected_session_files(paths, args)
     sessions = {name: load_session(args.session_dir, name, args.signs) for name in selected}
     train_names, test_names, signer_disjoint = select_split(
         sessions, args.train_sessions, args.test_sessions, args.test_signers

@@ -205,3 +205,24 @@ def test_empty_category_rates_are_explicitly_unavailable():
     report = trainer.score({}, [])
     assert report["positive_clip_success_rate"] is None
     assert report["negative_clip_false_accept_rate"] is None
+
+
+def test_split_requires_actual_session_names_even_on_case_insensitive_filesystems(tmp_path):
+    path = tmp_path / "session_day1.npz"
+    path.touch()
+    args = SimpleNamespace(train_sessions=["day1"], test_sessions=["DAY1"], test_signers=None)
+    with pytest.raises(ValueError, match="Unknown session ID"):
+        trainer.selected_session_files([path], args)
+
+
+def test_two_names_for_one_recording_cannot_enter_the_split(tmp_path):
+    path = tmp_path / "session_day1.npz"
+    path.touch()
+    alias = tmp_path / "session_day2.npz"
+    try:
+        alias.hardlink_to(path)
+    except OSError as exc:
+        pytest.skip(f"Filesystem cannot create a hard link: {exc}")
+    args = SimpleNamespace(train_sessions=["day1"], test_sessions=["day2"], test_signers=None)
+    with pytest.raises(ValueError, match="same recording file"):
+        trainer.selected_session_files([path, alias], args)

@@ -115,6 +115,14 @@ def test_an_entire_missing_hand_frame_retains_its_timestamp():
     assert len(session["pixels"]) == len(session["seconds"])
 
 
+def test_unsigned_clock_regression_is_rejected():
+    session = populated_session()
+    session["seconds"] = np.arange(len(session["pixels"]), dtype=np.uint32)
+    session["seconds"][4] = 1
+    with pytest.raises(ValueError, match="Timestamps"):
+        validate_recording(session, DYNAMIC_SIGNS)
+
+
 def test_session_save_resumes_without_recording_twice(tmp_path, monkeypatch):
     path = session_path(tmp_path, "day1")
     starts = []

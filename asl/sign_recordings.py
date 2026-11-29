@@ -105,7 +105,8 @@ def _validate_clip(seconds, phases, clips, clip_id):
     indices = np.flatnonzero(clips == clip_id)
     if not len(indices) or (np.diff(indices) != 1).any():
         raise ValueError("Each clip must have one contiguous group of frames.")
-    if (np.diff(seconds[indices]) <= 0).any():
+    times = seconds[indices]
+    if (times[1:] <= times[:-1]).any():
         raise ValueError("Timestamps must increase strictly within each clip.")
     clip_phases = phases[indices]
     if (np.diff(clip_phases.astype(int)) < 0).any() or set(clip_phases) != set(range(PHASE_COUNT)):
