@@ -71,12 +71,13 @@ def test_a_slow_drift_does_not_count_as_motion():
     assert feed(MotionSegmenter(), frames) == []
 
 
-def test_losing_the_hand_ends_the_movement():
+def test_losing_the_hand_cancels_the_movement():
     segmenter = MotionSegmenter()
     feed(segmenter, still(20) + sweep(15))
     assert segmenter.moving
-    segment = segmenter.update(None, 2.0)
-    assert segment is not None
+    segment = segmenter.update(None, 34 / FPS + 1 / FPS)
+    assert segment is None
+    assert segmenter.last_rejection == "missing_hand"
     assert not segmenter.moving
 
 

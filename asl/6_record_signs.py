@@ -2,7 +2,8 @@
 
 Saves hand landmark numbers only, never video frames. Rerunning a session skips finished signs.
 
-Usage (from the asl folder): ../venv/Scripts/python 6_record_signs.py 1
+Usage (after vocabulary approval, from the asl folder):
+python 6_record_signs.py day1 --signer learner1 --signs hello no_sign
 """
 
 import argparse
@@ -13,6 +14,14 @@ import cv2
 import numpy as np
 
 from asl_core import DYNAMIC_SIGNS, HandReader, landmarks_to_pixels, make_video_detector
+from sign_recordings import (
+    empty_recording,
+    load_recording,
+    recording_identifier,
+    recording_metadata,
+    session_path,
+    validate_recording,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "my_signs"
@@ -93,18 +102,17 @@ def record_sign(reader, sign):
                 return None
 
 
-def load_session(path):
+def load_session(path, session_id, signer_id, signs):
     """Return a saved session as a dict of arrays, or empty arrays for a new session."""
     if not path.exists():
-        return {
-            "pixels": np.empty((0, 21, 3), dtype=np.float32),
-            "seconds": np.empty(0),
-            "phase": np.empty(0, dtype=int),
-            "clip": np.empty(0, dtype=int),
-            "clip_signs": np.empty(0, dtype="<U16"),
-        }
-    with np.load(path) as data:
-        return {name: data[name] for name in data.files}
+        return empty_recording(session_id, signer_id, signs)
+    session = load_recording(path, DYNAMIC_SIGNS)
+    metadata = recording_metadata(session)
+    if metadata["session_id"] != session_id or metadata["signer_id"] != signer_id:
+        raise ValueError("Session/signer identity differs from the saved recording.")
+    if set(session["requested_signs"]) != set(signs):
+        raise ValueError("Resume with the original --signs selection or choose a new session ID.")
+    return session
 
 
 def add_clips(session, sign, clips):
@@ -118,9 +126,9 @@ def add_clips(session, sign, clips):
     session["clip_signs"] = np.concatenate([session["clip_signs"], [sign] * len(clips)])
 
 
-def record_session(reader, path, signs):
+def record_session(reader, path, signs, session_id, signer_id):
     """Record every unfinished sign, saving after each so quitting loses at most one sign."""
-    session = load_session(path)
+    session = load_session(path, session_id, signer_id, signs)
     for position, sign in enumerate(signs, start=1):
         if sign in session["clip_signs"]:
             continue
@@ -130,20 +138,34 @@ def record_session(reader, path, signs):
         if clips is None:
             return
         add_clips(session, sign, clips)
-        path.parent.mkdir(exist_ok=True)
-        np.savez(path, **session)
+        validate_recording(session, DYNAMIC_SIGNS)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.stem}.pending.npz")
+        np.savez(temporary, **session)
+        temporary.replace(path)
         print(f"Saved {sign} to {path}")
     print("Session complete.")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Record moving signs for one session.")
-    parser.add_argument("session", help="Session name, such as 1 or 2")
     parser.add_argument(
-        "--signs", nargs="+", choices=DYNAMIC_SIGNS, default=DYNAMIC_SIGNS,
+        "session", type=recording_identifier, help="Opaque session ID, such as day1"
+    )
+    parser.add_argument(
+        "--signer", required=True, type=recording_identifier, help="Opaque signer ID"
+    )
+    parser.add_argument("--session-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument(
+        "--signs", nargs="+", choices=DYNAMIC_SIGNS, required=True,
         help="Record only these signs, such as: --signs thank_you no_sign",
     )
     args = parser.parse_args()
+    if len(set(args.signs)) != len(args.signs):
+        parser.error("--signs must not contain duplicate labels.")
+    path = session_path(args.session_dir, args.session)
+    # Validate resume metadata before opening a camera.
+    load_session(path, args.session, args.signer, args.signs)
 
     cap = cv2.VideoCapture(0)
     try:
@@ -151,7 +173,7 @@ def main():
             raise RuntimeError("Could not open webcam 0.")
         with make_video_detector(BASE_DIR / "hand_landmarker.task") as detector:
             reader = HandReader(cap, detector)
-            record_session(reader, OUTPUT_DIR / f"session_{args.session}.npz", args.signs)
+            record_session(reader, path, args.signs, args.session, args.signer)
     finally:
         cap.release()
         cv2.destroyAllWindows()

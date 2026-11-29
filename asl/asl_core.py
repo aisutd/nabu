@@ -1,5 +1,6 @@
 import time
 from collections import Counter, deque
+from dataclasses import dataclass
 
 import cv2
 import mediapipe as mp
@@ -27,6 +28,11 @@ MIN_VOTES = 4
 DYNAMIC_SIGNS = ["hello", "thank_you", "yes", "no", "no_sign", "happy", "birthday"]
 SEQUENCE_FRAMES = 20
 FRAME_FEATURE_COUNT = FEATURE_COUNT + 2  # hand shape, plus the wrist's path
+# Dynamic boundaries and rejection rules are versioned separately from static letters.
+SIGN_RECIPE_VERSION = 3
+SIGN_FEATURE_COUNT = SEQUENCE_FRAMES * FRAME_FEATURE_COUNT
+MIN_SEQUENCE_FRAMES = 2
+MIN_SIGN_CLASSES = 2  # at least one supported word and no_sign
 # Hand speed is measured in hand-sizes per second, so distance from the camera doesn't matter.
 # Two thresholds (start high, stop low) stop the state from flickering near one value.
 MOTION_START_SPEED = 0.8
@@ -37,6 +43,8 @@ MIN_SIGN_SECONDS = 0.15  # a quick finger snap, like NO, lasts about 0.2 seconds
 MAX_SIGN_SECONDS = 3.0
 PRE_ROLL_FRAMES = 3  # frames kept from just before motion is noticed
 MIN_SIGN_CONFIDENCE = 0.6
+MIN_SIGN_MARGIN = 0.15
+MAX_FRAME_GAP_SECONDS = 0.5
 # After a sign ends, the hand often holds its final shape; don't read that as a letter.
 LETTERS_PAUSE_AFTER_SIGN_SECONDS = 0.6
 NO_SIGN = "no_sign"
@@ -243,6 +251,21 @@ def hand_size(points):
     return float(np.linalg.norm(points[9] - points[0]))
 
 
+def usable_hand(points):
+    """Check dynamic input before calculating speed or normalizing a frame."""
+    try:
+        points = np.asarray(points)
+    except (TypeError, ValueError):
+        return False
+    return (
+        points.shape == (21, 3)
+        and points.dtype.kind in "fiu"
+        and np.isfinite(points).all()
+        and np.max(np.abs(points)) <= np.finfo(np.float32).max
+        and hand_size(points.astype(np.float64)) >= MIN_HAND_SIZE
+    )
+
+
 def sequence_features(pixels):
     """Turn one sign's (frames, 21, 3) pixels into a fixed-length vector.
 
@@ -250,18 +273,26 @@ def sequence_features(pixels):
     frame, measured in hand-sizes. The sign is then resampled to SEQUENCE_FRAMES frames,
     so fast and slow signers produce the same length. Returns None if unusable.
     """
-    shapes = [normalize_pixels(points) for points in pixels]
-    usable = [index for index, shape in enumerate(shapes) if shape is not None]
-    if len(usable) < 2:  # noqa: PLR2004 - resampling needs a start and an end
+    try:
+        pixels = np.asarray(pixels)
+    except (TypeError, ValueError):
         return None
-    points = np.asarray(pixels, dtype=np.float32)[usable]
+    if pixels.ndim != 3:  # noqa: PLR2004 - frames, landmarks, coordinates
+        return None
+    if len(pixels) < MIN_SEQUENCE_FRAMES or not all(map(usable_hand, pixels)):
+        return None
+    points = np.asarray(pixels, dtype=np.float64)
+    shapes = [normalize_pixels(frame) for frame in points]
     scale = float(np.median([hand_size(frame) for frame in points]))
     path = (points[:, 0, :2] - points[0, 0, :2]) / scale
-    frames = np.hstack([np.stack([shapes[index] for index in usable]), path])
+    frames = np.hstack([np.stack(shapes), path])
     old_positions = np.linspace(0, 1, len(frames))
     new_positions = np.linspace(0, 1, SEQUENCE_FRAMES)
     columns = [np.interp(new_positions, old_positions, column) for column in frames.T]
-    return np.stack(columns, axis=1).astype(np.float32).flatten()
+    resampled = np.stack(columns, axis=1)
+    if not np.isfinite(resampled).all() or np.any(np.abs(resampled) > np.finfo(np.float32).max):
+        return None
+    return resampled.astype(np.float32).flatten()
 
 
 def mirror_sequence_features(features):
@@ -288,14 +319,30 @@ class MotionSegmenter:
         self.start_time = 0.0
         self.still_since = None
         self.frames_before_still = 0
+        self.armed = False
+        self.rest_since = None
+        self.last_time = None
+        self.last_rejection = None
 
     def update(self, points, now):
         """Add one frame's (21, 3) pixels, or None if no hand, taken at `now` seconds."""
+        self.last_rejection = None
+        if not np.isfinite(now):
+            self.cancel("invalid_time")
+            self.last_time = None
+            return None
+        if self.last_time is not None and (
+            now <= self.last_time or now - self.last_time > MAX_FRAME_GAP_SECONDS
+        ):
+            self.cancel("interrupted")
+        self.last_time = now
         if points is None:
-            segment = self._finish()
-            self.previous = None
-            self.speed = 0.0
-            return segment
+            self.cancel("missing_hand")
+            return None
+        if not usable_hand(points):
+            self.cancel("invalid_hand")
+            return None
+        points = np.array(points, dtype=np.float64, copy=True)
         self._update_speed(points, now)
         if not self.moving:
             self._watch_for_start(points, now)
@@ -314,7 +361,14 @@ class MotionSegmenter:
 
     def _watch_for_start(self, points, now):
         self.recent.append(points)
-        if self.speed >= MOTION_START_SPEED:
+        if self.speed < MOTION_STOP_SPEED:
+            if self.rest_since is None:
+                self.rest_since = now
+            if now - self.rest_since >= STILL_SECONDS_TO_END:
+                self.armed = True
+        else:
+            self.rest_since = None
+        if self.armed and self.speed >= MOTION_START_SPEED:
             self.moving = True
             self.frames = list(self.recent)
             self.start_time = now
@@ -322,7 +376,7 @@ class MotionSegmenter:
 
     def _watch_for_end(self, now):
         if now - self.start_time > MAX_SIGN_SECONDS:
-            self._reset()  # Too long to be one sign, such as waving around.
+            self.cancel("too_long")
             return None
         if self.speed >= MOTION_STOP_SPEED:
             self.still_since = None
@@ -340,12 +394,23 @@ class MotionSegmenter:
             self._reset()
             return None
         end = self.frames_before_still if self.still_since is not None else len(self.frames)
-        duration = (self.still_since or self.previous[1]) - self.start_time
+        duration = self.still_since - self.start_time
         segment = np.stack(self.frames[:end]) if end else None
         self._reset()
         if segment is None or duration < MIN_SIGN_SECONDS:
+            self.last_rejection = "too_short"
             return None
         return segment
+
+    def cancel(self, reason):
+        """Discard incomplete motion; a fresh still start is required before rearming."""
+        if self.moving:
+            self.last_rejection = reason
+        self._reset()
+        self.previous = None
+        self.speed = 0.0
+        self.armed = False
+        self.rest_since = None
 
     def _reset(self):
         self.moving = False
@@ -356,20 +421,122 @@ class MotionSegmenter:
 
 def check_sign_bundle(bundle):
     """Raise an error if a saved sign model doesn't match the current sequence recipe."""
-    if not isinstance(bundle, dict) or bundle.get("recipe_version") != RECIPE_VERSION:
+    if not isinstance(bundle, dict) or bundle.get("recipe_version") != SIGN_RECIPE_VERSION:
         raise ValueError("This sign model uses an old recipe. Rerun 7_train_signs.py.")
     if bundle.get("sequence_frames") != SEQUENCE_FRAMES:
         raise ValueError("This sign model expects a different length. Rerun 7_train_signs.py.")
+    if bundle.get("feature_count") != SIGN_FEATURE_COUNT:
+        raise ValueError("This sign model expects different features. Rerun 7_train_signs.py.")
+    model = bundle.get("model")
+    labels = bundle.get("labels", [])
+    if (
+        not isinstance(labels, list)
+        or not all(isinstance(label, str) and label for label in labels)
+        or len(set(labels)) != len(labels)
+        or NO_SIGN not in labels
+        or len(labels) < MIN_SIGN_CLASSES
+        or list(getattr(model, "classes_", [])) != labels
+        or not callable(getattr(model, "predict_proba", None))
+    ):
+        raise ValueError("Sign model labels must match its classes and include no_sign.")
+    if getattr(model, "n_features_in_", SIGN_FEATURE_COUNT) != SIGN_FEATURE_COUNT:
+        raise ValueError("Sign model input width does not match the sequence recipe.")
+    expected = {"min_confidence": MIN_SIGN_CONFIDENCE, "min_margin": MIN_SIGN_MARGIN}
+    if bundle.get("rejection_policy") != expected:
+        raise ValueError("Sign model rejection policy differs. Rerun 7_train_signs.py.")
+
+
+def sign_probabilities(bundle, segment):
+    """Validate model output before treating it as a recognition decision."""
+    features = sequence_features(segment)
+    if features is None:
+        return None
+    labels = bundle["labels"]
+    probabilities = np.asarray(bundle["model"].predict_proba(features.reshape(1, -1)))
+    if (
+        probabilities.shape != (1, len(labels))
+        or not np.isfinite(probabilities).all()
+        or np.any(probabilities < 0)
+        or np.any(probabilities > 1)
+        or not np.isclose(probabilities.sum(), 1.0)
+    ):
+        raise ValueError("Sign model returned invalid probabilities.")
+    return probabilities[0]
 
 
 def predict_sign(bundle, segment):
     """Return the most likely (sign, probability) for one movement, or None if unusable."""
-    features = sequence_features(segment)
-    if features is None:
+    probabilities = sign_probabilities(bundle, segment)
+    if probabilities is None:
         return None
-    probabilities = bundle["model"].predict_proba(features.reshape(1, -1))[0]
     best = int(np.argmax(probabilities))
     return bundle["labels"][best], float(probabilities[best])
+
+
+@dataclass(frozen=True)
+class SignResult:
+    status: str
+    label: str | None = None
+    confidence: float | None = None
+    reason: str | None = None
+
+
+def recognize_sign(bundle, segment):
+    """Recognize one completed attempt; confidence never evaluates technique."""
+    if bundle is None:
+        return SignResult("unavailable", reason="no_model")
+    try:
+        probabilities = sign_probabilities(bundle, segment)
+        if probabilities is None:
+            return SignResult("invalid", reason="invalid_segment")
+        order = np.argsort(probabilities)[::-1]
+        best = int(order[0])
+        chance = float(probabilities[best])
+        margin = chance - float(probabilities[order[1]]) if len(order) > 1 else 0.0
+        label = bundle["labels"][best]
+        if chance < MIN_SIGN_CONFIDENCE or margin < MIN_SIGN_MARGIN:
+            return SignResult("uncertain", label, chance, "ambiguous_prediction")
+        status = "no_sign" if label == NO_SIGN else "recognized"
+        return SignResult(status, label, chance)
+    except Exception as problem:
+        # An optional dynamic classifier must not stop static-letter recognition.
+        return SignResult("model_error", reason=str(problem))
+
+
+@dataclass(frozen=True)
+class CompletedAttempt:
+    attempt_id: int
+    recognition: SignResult
+
+
+@dataclass(frozen=True)
+class ExerciseVerification:
+    attempt_id: int
+    target: str
+    outcome: str
+    technique_feedback: None = None
+
+
+class ExerciseVerifier:
+    """Consume each completed attempt once, independently of transcript polling."""
+
+    def __init__(self, supported_signs, after_attempt_id=0):
+        if not isinstance(after_attempt_id, int) or after_attempt_id < 0:
+            raise ValueError("Attempt cursor must be a nonnegative integer.")
+        self.supported_signs = set(supported_signs) - {NO_SIGN}
+        self.last_consumed_id = after_attempt_id
+
+    def verify(self, target, attempt):
+        if target not in self.supported_signs:
+            raise ValueError("Unsupported exercise target.")
+        if attempt.attempt_id <= self.last_consumed_id:
+            return ExerciseVerification(attempt.attempt_id, target, "duplicate")
+        self.last_consumed_id = attempt.attempt_id
+        result = attempt.recognition
+        outcome = result.status
+        if result.status == "recognized":
+            outcome = "match" if result.label == target else "mismatch"
+        return ExerciseVerification(attempt.attempt_id, target, outcome)
 
 
 def display_name(sign):
@@ -416,15 +583,28 @@ class HybridRecognizer:
         self.last_letter = None
         self.letters_paused_until = 0.0
         self.last_sign = None
+        self.last_attempt = None
+        self.attempt_count = 0
+        self.dynamic_error = None
         self.state = {}
 
     def update(self, landmarks, width, height, now):
         points = landmarks_to_pixels(landmarks, width, height) if landmarks else None
         segment = self.segmenter.update(points, now)
+        if self.segmenter.last_rejection is not None:
+            self._record_attempt(SignResult("invalid", reason=self.segmenter.last_rejection))
+            self.last_sign = None
         if segment is not None:
             self._read_sign(segment, now)
         predictions = []
-        if points is None or self.segmenter.moving or now < self.letters_paused_until:
+        if points is not None and not usable_hand(points):
+            points = None
+        if (
+            points is None
+            or self.segmenter.moving
+            or self.segmenter.speed >= MOTION_STOP_SPEED
+            or now < self.letters_paused_until
+        ):
             self._forget_letter()
         else:
             model, letters = self.letter_bundle["model"], self.letter_bundle["labels"]
@@ -442,16 +622,31 @@ class HybridRecognizer:
         self.smoother = VoteSmoother()
         self.last_letter = None
 
+    def reset_tracking(self):
+        """Cancel tracking on camera failure while preserving the learner's transcript."""
+        was_moving = self.segmenter.moving
+        self.segmenter.cancel("camera_disconnected")
+        if was_moving:
+            self._record_attempt(SignResult("invalid", reason="camera_disconnected"))
+        self.segmenter.last_time = None
+        self._forget_letter()
+        self.last_sign = None
+        self._save_state(None, [])
+
+    def _record_attempt(self, result):
+        self.attempt_count += 1
+        self.last_attempt = CompletedAttempt(self.attempt_count, result)
+
     def _read_sign(self, segment, now):
         self.letters_paused_until = now + LETTERS_PAUSE_AFTER_SIGN_SECONDS
-        if self.sign_bundle is None:
-            return
-        self.last_sign = predict_sign(self.sign_bundle, segment)
-        if self.last_sign is None:
-            return
-        sign, probability = self.last_sign
-        if sign != NO_SIGN and probability >= MIN_SIGN_CONFIDENCE:
-            self.transcript.add_word(display_name(sign))
+        result = recognize_sign(self.sign_bundle, segment)
+        self._record_attempt(result)
+        self.dynamic_error = result.reason if result.status == "model_error" else None
+        self.last_sign = (
+            (result.label, result.confidence) if result.label is not None else None
+        )
+        if result.status == "recognized":
+            self.transcript.add_word(display_name(result.label))
 
     def _save_state(self, points, predictions):
         if points is None:
