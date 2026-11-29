@@ -1,72 +1,174 @@
-import { useState } from 'react'
-import { lessonUnits, unitWords } from '../../data/lessons'
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
+import { lessons, unitWords } from '../../data/lessons'
 import type { ProgressMap } from '../../data/lesson_progress'
 import { learningDashboard, lessonHref } from '../../data/learner_dashboard'
+import { lessonTileId, searchLessons } from '../../data/lesson_map'
+import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import ContinueLesson from '../learner/ContinueLesson'
+import LessonMap from './LessonMap'
+import LessonSearchResults from './LessonSearchResults'
+import handUrl from '../../assets/Nabu - Hand.png'
+import blushUrl from '../../assets/Nabu - blush.png'
+import eyesUrl from '../../assets/Nabu - Eyes.png'
+import mouthUrl from '../../assets/Nabu - mouth.png'
+
+// Remembers which lesson was opened so coming back lands on its tile, once.
+const returnKey = 'nabu.lesson-map.return'
+const lessonLinkPrefix = '#/lesson/'
+const rankSoundKey = 'nabu.lesson-map.rank-sound'
+
+// Sound is off unless the learner turned it on; blocked storage just means off.
+function readRankSound() {
+  try { return localStorage.getItem(rankSoundKey) === 'on' } catch { return false }
+}
+
+function saveRankSound(on: boolean) {
+  try { localStorage.setItem(rankSoundKey, on ? 'on' : 'off') } catch { /* stays on for this visit only */ }
+}
+
+// Storage can be blocked (private mode, site settings); then the map simply starts at the top.
+function rememberReturnLesson(lessonId: string) {
+  try { sessionStorage.setItem(returnKey, lessonId) } catch { /* start at the top next time */ }
+}
+
+function takeReturnLesson(): string | null {
+  try {
+    const lessonId = sessionStorage.getItem(returnKey)
+    sessionStorage.removeItem(returnKey)
+    return lessonId
+  } catch {
+    return null
+  }
+}
+
+function focusLessonTile(lessonId: string, smooth: boolean) {
+  const tile = document.getElementById(lessonTileId(lessonId))
+  if (!tile) return
+  tile.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' })
+  tile.focus({ preventScroll: true })
+}
+
+// One listener for every lesson link on the page (tiles, results, Continue), so no
+// component needs to know about the return marker.
+function rememberClickedLesson(event: MouseEvent<HTMLDivElement>) {
+  const link = (event.target as Element).closest(`a[href^="${lessonLinkPrefix}"]`)
+  const href = link?.getAttribute('href')
+  if (href) rememberReturnLesson(href.slice(lessonLinkPrefix.length))
+}
+
+function systemPrefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+function NabuPortrait() {
+  return (
+    <div aria-hidden="true" className="relative mx-auto size-32">
+      {[handUrl, blushUrl, eyesUrl, mouthUrl].map((layer) => <img key={layer} src={layer} alt="" className="absolute inset-0 size-full" />)}
+    </div>
+  )
+}
+
+function AllCompleteCard() {
+  return (
+    <section aria-label="All lessons complete" className="rounded-xl border bg-card p-5 shadow-card">
+      <p className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase">Every lesson complete</p>
+      <h2 className="mt-2 text-2xl font-semibold">You’ve finished English for now</h2>
+      <p className="mt-2 text-sm text-muted-foreground">Revisit any lesson to keep your words fresh.</p>
+      <a href={lessonHref(lessons[0].id)} className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">Review a lesson</a>
+    </section>
+  )
+}
 
 export default function LessonHub({ progress }: { progress: ProgressMap }) {
   const [search, setSearch] = useState('')
-  const { completed, completedThisWeek, next } = learningDashboard(progress)
-  const query = search.trim().toLowerCase()
-  const results = lessonUnits.map((unit, index) => ({
-    ...unit,
-    number: index + 1,
-    matches: unit.lessons.filter((lesson) =>
-      `${unit.title} ${lesson.title} ${lesson.description} ${lesson.category}`.toLowerCase().includes(query),
-    ),
-  })).filter((unit) => unit.matches.length)
+  const [rankSound, setRankSound] = useState(readRankSound)
+  const searchBox = useRef<HTMLInputElement>(null)
+  const { reducedMotion } = useLearnerPreferences()
+  const { completedThisWeek, next } = learningDashboard(progress)
+  const query = search.trim()
+  const results = searchLessons(query)
+
+  // App scrolls to the top in its own hashchange listener, which can run after this
+  // effect; waiting one turn lets the restored spot win. (A timer, not an animation
+  // frame, because frames pause in background tabs.) The marker is read inside the
+  // timer so a cancelled run (React's dev double-mount) doesn't use it up.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const lessonId = takeReturnLesson()
+      if (lessonId) focusLessonTile(lessonId, false)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  function jumpToCurrentLesson() {
+    if (next) focusLessonTile(next.id, !(reducedMotion || systemPrefersReducedMotion()))
+  }
+
+  function toggleRankSound() {
+    saveRankSound(!rankSound)
+    setRankSound(!rankSound)
+  }
+
+  function clearSearch() {
+    setSearch('')
+    searchBox.current?.focus()
+  }
+
+  const searchMessage = !query ? '' : results.length
+    ? `${results.length} ${results.length === 1 ? 'lesson matches' : 'lessons match'} “${query}”`
+    : `No lessons match “${query}”. Try a unit or skill, like “café” or “handwriting”.`
+  const jumpButton = next && !query && (
+    <button type="button" onClick={jumpToCurrentLesson}
+      className="min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+      Jump to current lesson
+    </button>
+  )
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="space-y-6 pb-6" onClickCapture={rememberClickedLesson}>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div><h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Lessons</h1><p className="mt-2 text-muted-foreground">Meet the words, put them together, and make them your own.</p></div>
-        <input aria-label="Search lessons" type="search" placeholder="Search lessons" value={search} onChange={(event) => setSearch(event.target.value)}
-          className="min-h-11 w-full rounded-lg border bg-card px-4 py-2 text-sm sm:w-56" />
-      </header>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2.5fr)_minmax(14rem,1fr)]">
-        <div className="grid gap-4">
-          {!results.length && <p role="status" className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">No lessons match your search.</p>}
-          {results.map((unit) => {
-            const available = unit.lessons.filter((lesson) => lesson.status === 'ready')
-            const done = completed.filter((lesson) => available.includes(lesson)).length
-            return <section key={unit.title} className="overflow-hidden rounded-xl border bg-card shadow-card">
-              <header className="flex flex-wrap items-center justify-between gap-3 p-5">
-                <div>
-                  <p className="text-xs font-bold text-muted-foreground">English · Unit {unit.number}</p>
-                  <h2 className="mt-1 text-xl font-semibold">{unit.title}</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">{unit.goal}</p>
-                </div>
-                <span className="rounded-full bg-success/15 px-3 py-1.5 text-xs font-extrabold">{done} of {available.length} complete</span>
-              </header>
-              <ol className="divide-y border-t">{unit.matches.map((lesson) => {
-                const state = progress[lesson.id]
-                const preview = lesson.status === 'coming-soon'
-                const status = preview ? 'Coming soon · View preview' : state?.completed ? 'Completed · Review' : state?.cursor ? `${state.cursor} of ${lesson.questions.length} complete · Resume` : lesson.category
-                const style = state?.completed ? 'bg-success/20' : preview ? 'bg-secondary text-muted-foreground' : 'bg-primary/10 text-primary'
-                return <li key={lesson.id}>
-                  <a href={lessonHref(lesson.id)} className="flex items-center gap-3 px-4 py-4 hover:bg-secondary sm:gap-4 sm:px-5">
-                    <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-lg font-heading ${style}`}>{state?.completed ? '✓' : lesson.symbol}</span>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-lg font-semibold leading-tight">{lesson.title}</h3>
-                      <p className="mt-1 text-sm text-muted-foreground">{lesson.description}</p>
-                      <p className="mt-1 text-xs font-bold text-primary">{status}</p>
-                    </div>
-                    {!preview && <span className="shrink-0 text-xs font-bold text-muted-foreground">{lesson.duration}</span>}
-                    <span aria-hidden="true" className="text-primary">›</span>
-                  </a>
-                </li>
-              })}</ol>
-            </section>
-          })}
-          {!query && <p className="px-2 text-sm font-semibold text-muted-foreground">More coming soon</p>}
+        <div className="flex w-full gap-2 sm:w-auto">
+          <input ref={searchBox} aria-label="Search lessons" type="search" placeholder="Search lessons" value={search} onChange={(event) => setSearch(event.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border bg-card px-4 py-2 text-sm sm:w-56" />
+          {query && <button type="button" onClick={clearSearch} className="min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">Clear</button>}
         </div>
-        <aside className="grid gap-4">
-          <ContinueLesson lesson={next} cursor={next ? progress[next.id]?.cursor : 0} compact />
+      </header>
+
+      {/* Always present, so screen readers announce each new count. */}
+      <p role="status" className={query ? 'text-sm font-semibold text-muted-foreground' : 'sr-only'}>{searchMessage}</p>
+
+      {/* Phones: a compact Continue above the map; wide screens use the side column instead. */}
+      {!query && (next ? (
+        <section aria-label="Your next lesson" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-card lg:hidden">
+          <p className="min-w-0 flex-1"><span className="block text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{progress[next.id]?.cursor ? 'Continue' : 'Next lesson'}</span><span className="block font-heading text-lg leading-tight font-semibold">{next.title}</span></p>
+          <a href={lessonHref(next.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">{progress[next.id]?.cursor ? 'Resume' : 'Start'}</a>
+          {jumpButton}
+        </section>
+      ) : <div className="lg:hidden"><AllCompleteCard /></div>)}
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2.5fr)_minmax(14rem,1fr)]">
+        <div>{query ? <LessonSearchResults results={results} progress={progress} /> : <LessonMap progress={progress} recommendedId={next?.id} rankSound={rankSound} />}</div>
+        <aside className="grid gap-4 lg:sticky lg:top-6">
+          <div className="hidden gap-4 lg:grid">
+            {next ? <ContinueLesson lesson={next} cursor={progress[next.id]?.cursor} compact /> : <AllCompleteCard />}
+            {jumpButton}
+            <NabuPortrait />
+          </div>
           <section className="rounded-xl border bg-card p-5 shadow-card">
             <h2 className="text-xl font-semibold">Lesson goal</h2>
             <p className="mt-1 text-sm text-muted-foreground">Complete 3 lessons this week.</p>
             <progress value={Math.min(completedThisWeek, 3)} max={3} aria-label="Weekly lesson goal" className="lesson-progress mt-4 block h-2 w-full" />
             <p className="mt-2 text-right text-xs font-bold text-muted-foreground">{completedThisWeek >= 3 ? `Goal reached · ${completedThisWeek} completed` : `${completedThisWeek} of 3`}</p>
+          </section>
+          <section className="rounded-xl border bg-card p-5 shadow-card">
+            <h2 className="text-xl font-semibold">Rank sound</h2>
+            <p className="mt-1 text-sm text-muted-foreground">A quiet knock when you climb into a new rank. The banner at the top of the climb always shows it too.</p>
+            <button type="button" aria-pressed={rankSound} onClick={toggleRankSound}
+              className="mt-3 min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+              Rank sound: {rankSound ? 'On' : 'Off'}
+            </button>
           </section>
         </aside>
       </div>

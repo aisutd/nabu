@@ -36,6 +36,46 @@
   --sidebar-accent-foreground: oklch(0.290 0.041 57.5);
   --sidebar-border: oklch(0.858 0.068 76.3);
   --sidebar-ring: oklch(0.499 0.084 61.3);
+
+  /* Lesson map tokens. Kiln colours are band backgrounds only: text always sits on
+     card surfaces, because tier 4 fails contrast with every text colour. */
+  --kiln-1: #F4E2C8;
+  --kiln-2: #EACB9F;
+  --kiln-3: #D9A36A;
+  --kiln-4: #C27A47;
+  --kiln-5: #A85A33;
+  --kiln-6: #8A3F22;
+  --kiln-7: #6B2D17;
+  /* jam-600: white text on it measures 5.95:1. Kept apart from --primary so existing buttons don't change. */
+  --action: #B5362B;
+  --action-foreground: oklch(1 0 0);
+  /* Whitish water keeps the tile number readable; the darker surface line shows the level. */
+  --water: oklch(0.92 0.04 220);
+  --water-surface: oklch(0.62 0.11 235);
+  /* Path line between tiles, one shade per tier (brand kit ziggurat demo). Graphics only, never text. */
+  --path-1: #C9925E;
+  --path-2: #B07440;
+  --path-3: #94592D;
+  --path-4: #7A4322;
+  --path-5: #5F3019;
+  --path-6: #4A2312;
+  --path-7: #33170B;
+  /* Progress rail green from the demo; a shape, so it needs 3:1 against the kiln bands, not text contrast. */
+  --rail: #4F7F31;
+  --size-tile: 3.5rem;
+  --size-tile-current: 4.5rem;
+  --size-lesson-card: 16rem;
+  /* The climb scrolls in its own panel so the banner can stay pinned; it never gets too short to use. */
+  --climb-height: max(26rem, calc(100dvh - 12rem));
+  --motion-fast: 150ms;
+  --motion-banner: 380ms;
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --size-tile: 4.5rem;
+    --size-tile-current: 5.5rem;
+  }
 }
 
 @theme inline {
@@ -79,6 +119,18 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-kiln-1: var(--kiln-1);
+  --color-kiln-2: var(--kiln-2);
+  --color-kiln-3: var(--kiln-3);
+  --color-kiln-4: var(--kiln-4);
+  --color-kiln-5: var(--kiln-5);
+  --color-kiln-6: var(--kiln-6);
+  --color-kiln-7: var(--kiln-7);
+  --color-action: var(--action);
+  --color-action-foreground: var(--action-foreground);
+  --color-water: var(--water);
+  --color-water-surface: var(--water-surface);
+  --color-rail: var(--rail);
   --shadow-card: 0 2px 4px oklch(0.290 0.041 57.5 / 0.03), 0 8px 24px oklch(0.290 0.041 57.5 / 0.06);
 }
 
@@ -379,3 +431,25 @@
 
 .learner-reduced-motion .profile-nabu-peek,
 .learner-reduced-motion .profile-nabu-wave { animation: none !important; }
+
+/* Rank banner on the climb: the new rank slides in from above and pushes the old one out below. */
+@keyframes rank-banner-in {
+  from { transform: translateY(-110%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes rank-banner-out {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(110%); opacity: 0; }
+}
+
+.rank-banner-enter { animation: rank-banner-in var(--motion-banner) cubic-bezier(.2, .8, .2, 1); }
+.rank-banner-leave { animation: rank-banner-out var(--motion-banner) cubic-bezier(.2, .8, .2, 1) forwards; }
+
+/* Reduced motion: the banner swaps instead of sliding. (The app switch is covered by .learner-reduced-motion.) */
+@media (prefers-reduced-motion: reduce) {
+  .rank-banner-enter, .rank-banner-leave { animation: none; }
+  .rank-banner-leave { display: none; }
+}
+
+.learner-reduced-motion .rank-banner-leave { display: none; }

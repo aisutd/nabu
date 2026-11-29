@@ -1,0 +1,107 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const ts = require('typescript')
+
+// Same loader as lesson-progress.test.cjs: compile the TypeScript data file and run it here.
+function load(file, dependencies = {}) {
+  const source = fs.readFileSync(path.join(__dirname, '../src/data', file), 'utf8')
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const exports = {}
+  vm.runInNewContext(code, { exports, require: (name) => dependencies[name] }, { filename: file })
+  return exports
+}
+const data = load('lessons.ts')
+const map = load('lesson_map.ts', { './lessons': data })
+const lessonById = (id) => data.lessons.find((lesson) => lesson.id === id)
+// Values made inside the vm come from another realm; copy them so deepEqual compares plain data.
+const plain = (value) => JSON.parse(JSON.stringify(value))
+
+test('every lesson is in exactly one rank, with the approved rank sizes', () => {
+  const ids = map.englishRanksV1.flatMap((rank) => rank.lessonIds)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.deepEqual(plain([...ids].sort()), plain(data.lessons.map((lesson) => lesson.id).sort()))
+  assert.deepEqual(plain(map.englishRanksV1.map((rank) => rank.lessonIds.length)), [10, 9, 7, 6, 5, 4, 2])
+})
+
+test('the map keeps curriculum order and shows each unit heading once, then continued', () => {
+  const bands = map.buildLessonMap()
+  assert.equal(bands.length, 7)
+  const order = bands.flatMap((band) => band.runs.flatMap((run) => run.lessons.map((item) => item.lesson.id)))
+  assert.deepEqual(plain(order), plain(data.lessons.map((lesson) => lesson.id)))
+  const runs = bands.flatMap((band) => band.runs)
+  assert.equal(runs.filter((run) => !run.continued).length, data.lessonUnits.length)
+  const unit2 = runs.filter((run) => run.unit.number === 2)
+  assert.deepEqual(plain(unit2.map((run) => run.continued)), [false, true])
+})
+
+test('rank lookup handles known and unknown lesson IDs', () => {
+  assert.equal(map.rankForLesson('meet-the-words'), 'Clay Gatherer')
+  assert.equal(map.rankForLesson('order-at-a-cafe'), 'Keeper of the Tablet')
+  assert.equal(map.rankForLesson('no-such-lesson'), undefined)
+})
+
+test('band completion counts only completed lessons in that band', () => {
+  const [first] = map.buildLessonMap()
+  const progress = {
+    'meet-the-words': { cursor: 3, completed: true, attempts: [] },
+    'find-the-meaning': { cursor: 1, completed: false, attempts: [] },
+    'order-at-a-cafe': { cursor: 11, completed: true, attempts: [] },
+  }
+  assert.equal(map.bandCompletedCount(first, progress), 1)
+})
+
+test('tile status labels cover unstarted, partial, completed and preview lessons', () => {
+  const lesson = lessonById('meet-the-words')
+  const total = lesson.questions.length
+  assert.deepEqual({ ...map.tileStatus(lesson) }, { kind: 'start', label: 'Start', fill: 0 })
+  assert.deepEqual({ ...map.tileStatus(lesson, { cursor: 0, completed: false, attempts: [] }) }, { kind: 'start', label: 'Start', fill: 0 })
+  assert.deepEqual({ ...map.tileStatus(lesson, { cursor: 2, completed: false, attempts: [] }) }, { kind: 'resume', label: `Resume · 2 of ${total}`, fill: 2 / total })
+  assert.deepEqual({ ...map.tileStatus(lesson, { cursor: total, completed: true, attempts: [] }) }, { kind: 'completed', label: 'Completed · Review', fill: 1 })
+  assert.equal(map.tileStatus({ ...lesson, status: 'coming-soon' }).kind, 'preview')
+})
+
+test('search matches unit, title, description and category, ignoring accents and case', () => {
+  assert.deepEqual(plain(map.searchLessons('   ')), [])
+  assert.deepEqual(plain(map.searchLessons('zzzz-nothing')), [])
+  assert.ok(map.searchLessons('CAFE').some((item) => item.lesson.id === 'order-at-a-cafe'))
+  assert.ok(map.searchLessons('introduce yourself').every((item) => item.unit.number === 2 || /introduce yourself/i.test(item.lesson.title + item.lesson.description)))
+  assert.ok(map.searchLessons('picture matching').some((item) => item.lesson.id === 'meet-the-words'))
+  assert.ok(map.searchLessons('Foundations').length >= 7)
+})
+
+test('the climb puts lesson 1 at the bottom and keeps curriculum order going up', () => {
+  const layout = map.climbLayout(map.buildLessonMap(), true)
+  assert.equal(layout.tiles.length, data.lessons.length)
+  assert.equal(layout.tiles[0].item.lesson.id, data.lessons[0].id)
+  for (let i = 1; i < layout.tiles.length; i++) {
+    assert.ok(layout.tiles[i].y > layout.tiles[i - 1].y, `tile ${i + 1} sits above tile ${i}`)
+    assert.notEqual(layout.tiles[i].side, layout.tiles[i - 1].side, 'the path zigzags')
+  }
+  assert.ok(layout.height > layout.tiles.at(-1).y)
+})
+
+test('wide screens taper tier by tier; phones keep one swing', () => {
+  const bands = map.buildLessonMap()
+  const swing = (tile) => Math.abs(tile.x - 50)
+  const tapered = map.climbLayout(bands, true)
+  const firstOfTier = (layout, tier) => layout.tiles.find((tile) => tile.tier === tier)
+  assert.deepEqual(plain(bands.map((_, tier) => swing(firstOfTier(tapered, tier)))), plain(map.tierSwings))
+  const phone = map.climbLayout(bands, false)
+  assert.ok(phone.tiles.every((tile) => swing(tile) === map.phoneSwing))
+  for (const layout of [tapered, phone]) {
+    assert.ok(layout.tiles.every((tile) => tile.x > 0 && tile.x < 100), 'every tile stays inside the track')
+  }
+})
+
+test('tiers cover the whole track without gaps, and tierAt finds them', () => {
+  const layout = map.climbLayout(map.buildLessonMap(), true)
+  assert.equal(layout.tiers[0].start, 0)
+  assert.equal(layout.tiers.at(-1).end, layout.height)
+  layout.tiers.slice(1).forEach((tier, i) => assert.equal(tier.start, layout.tiers[i].end))
+  for (const tile of layout.tiles) assert.equal(map.tierAt(layout.tiers, tile.y).index, tile.tier)
+  assert.deepEqual(plain(map.tierAt(layout.tiers, -50)), { index: 0, within: 0 })
+  assert.deepEqual(plain(map.tierAt(layout.tiers, layout.height + 50)), { index: 6, within: 1 })
+})

@@ -1,0 +1,155 @@
+import { lessonUnits } from './lessons'
+import type { Lesson } from './lessons'
+import type { LessonProgress } from './lesson_progress'
+
+// Ranks are a fixed, hand-made list keyed by lesson ID. Recomputing them from the
+// lesson count would move learners between ranks whenever content changes.
+export const rankMapVersion = 'english-v1'
+
+export const englishRanksV1 = [
+  { name: 'Clay Gatherer', lessonIds: ['meet-the-words', 'find-the-meaning', 'build-a-sentence', 'say-it-aloud', 'write-it-down', 'sign-it', 'foundations-check', 'greet-someone', 'say-your-name', 'ask-someones-name'] },
+  { name: 'Tablet-House Student', lessonIds: ['say-an-introduction', 'write-a-name', 'fingerspell-maya', 'first-introduction', 'introduce-yourself-at-a-club', 'identify-objects', 'ask-politely', 'choose-which-one', 'say-a-request'] },
+  { name: 'Junior Scribe', lessonIds: ['write-object-letters', 'fingerspell-cup', 'borrow-a-pen', 'read-the-clock', 'describe-a-routine', 'order-your-day', 'say-your-routine'] },
+  { name: 'Scribe', lessonIds: ['write-day-letters', 'fingerspell-day', 'share-a-morning-schedule', 'read-street-directions', 'ask-for-directions', 'follow-two-steps'] },
+  { name: 'Master Scribe', lessonIds: ['say-directions', 'write-map-letters', 'fingerspell-map', 'find-the-bus-stop', 'read-a-menu'] },
+  { name: 'Royal Scribe', lessonIds: ['build-an-order', 'answer-the-server', 'say-a-cafe-order', 'write-tea-letters'] },
+  { name: 'Keeper of the Tablet', lessonIds: ['fingerspell-tea', 'order-at-a-cafe'] },
+]
+
+// Lessons added after this map was made land here until someone places them on purpose.
+const unplacedRankName = 'New lessons'
+
+export type UnitInfo = { number: number; title: string; goal: string }
+export type MapLesson = { lesson: Lesson; unit: UnitInfo; position: number }
+export type UnitRun = { unit: UnitInfo; continued: boolean; lessons: MapLesson[] }
+export type RankBand = { number: number; name: string; total: number; runs: UnitRun[]; lessonIds: string[] }
+
+function lessonsWithUnits(): MapLesson[] {
+  const output: MapLesson[] = []
+  lessonUnits.forEach((unit, index) => {
+    const info = { number: index + 1, title: unit.title, goal: unit.goal }
+    for (const lesson of unit.lessons) output.push({ lesson, unit: info, position: output.length + 1 })
+  })
+  return output
+}
+
+// Consecutive lessons from the same unit share one heading; a unit split across two
+// ranks gets a "continued" heading in the second rank.
+function groupIntoUnitRuns(items: MapLesson[], seenUnits: Set<number>): UnitRun[] {
+  const runs: UnitRun[] = []
+  for (const item of items) {
+    const last = runs.at(-1)
+    if (last && last.unit.number === item.unit.number) { last.lessons.push(item); continue }
+    runs.push({ unit: item.unit, continued: seenUnits.has(item.unit.number), lessons: [item] })
+    seenUnits.add(item.unit.number)
+  }
+  return runs
+}
+
+export function buildLessonMap(): RankBand[] {
+  const all = lessonsWithUnits()
+  const byId = new Map(all.map((item) => [item.lesson.id, item]))
+  const placed = new Set<string>()
+  const seenUnits = new Set<number>()
+  const bands: RankBand[] = englishRanksV1.map((rank, index) => {
+    // IDs removed from the curriculum are skipped instead of breaking the map.
+    const items = rank.lessonIds.flatMap((id) => byId.get(id) ?? [])
+    items.forEach((item) => placed.add(item.lesson.id))
+    return { number: index + 1, name: rank.name, total: items.length, runs: groupIntoUnitRuns(items, seenUnits), lessonIds: items.map((item) => item.lesson.id) }
+  })
+  const unplaced = all.filter((item) => !placed.has(item.lesson.id))
+  if (unplaced.length) {
+    bands.push({ number: bands.length + 1, name: unplacedRankName, total: unplaced.length, runs: groupIntoUnitRuns(unplaced, seenUnits), lessonIds: unplaced.map((item) => item.lesson.id) })
+  }
+  return bands
+}
+
+export function rankForLesson(id: string): string | undefined {
+  return englishRanksV1.find((rank) => rank.lessonIds.includes(id))?.name
+}
+
+export function bandCompletedCount(band: RankBand, progress: Record<string, LessonProgress | undefined>): number {
+  return band.lessonIds.filter((id) => progress[id]?.completed).length
+}
+
+// Shared by the tile (its id) and the hub (to scroll back to it).
+export function lessonTileId(lessonId: string) {
+  return `lesson-tile-${lessonId}`
+}
+
+export type TileStatus = { kind: 'start' | 'resume' | 'completed' | 'preview'; label: string; fill: number }
+
+export function tileStatus(lesson: Lesson, progress?: LessonProgress): TileStatus {
+  if (lesson.status === 'coming-soon') return { kind: 'preview', label: 'Coming soon · Preview', fill: 0 }
+  if (progress?.completed) return { kind: 'completed', label: 'Completed · Review', fill: 1 }
+  const total = lesson.questions.length
+  if (progress && progress.cursor > 0 && total > 0) {
+    return { kind: 'resume', label: `Resume · ${progress.cursor} of ${total}`, fill: progress.cursor / total }
+  }
+  return { kind: 'start', label: 'Start', fill: 0 }
+}
+
+// Accents are dropped so typing "cafe" still finds "Order at a café".
+function plainText(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+}
+
+export function searchLessons(query: string): MapLesson[] {
+  const words = plainText(query.trim())
+  if (!words) return []
+  return lessonsWithUnits().filter(({ lesson, unit }) =>
+    plainText(`${unit.title} ${lesson.title} ${lesson.description} ${lesson.category}`).includes(words),
+  )
+}
+
+// ---- The climb: where each tile sits on the ziggurat ----
+// Pixel spacing from the brand kit's ziggurat demo. Heights are measured up from the
+// bottom of the track, because lesson 1 sits at the bottom and learners climb up.
+export const climbSpacing = { levelGap: 84, tierGap: 70, padBottom: 100, padTop: 150 }
+// How far tiles swing from the middle, as a % of the track width, tier by tier, so the
+// climb tapers into a ziggurat on wide screens.
+export const tierSwings = [34, 28, 23, 18, 13, 9, 6]
+// Phones keep one swing for every tier: tapering there would crowd tiles and their cards.
+export const phoneSwing = 26
+
+export type ClimbSide = 'left' | 'right'
+export type ClimbTile = { item: MapLesson; tier: number; side: ClimbSide; x: number; y: number }
+export type ClimbTier = { band: RankBand; start: number; end: number }
+export type ClimbLayout = { height: number; tiles: ClimbTile[]; tiers: ClimbTier[] }
+
+function swingFor(tier: number, tapered: boolean): number {
+  if (!tapered) return phoneSwing
+  return tierSwings[Math.min(tier, tierSwings.length - 1)]
+}
+
+export function climbLayout(bands: RankBand[], tapered: boolean): ClimbLayout {
+  const { levelGap, tierGap, padBottom, padTop } = climbSpacing
+  const tiles: ClimbTile[] = []
+  const tiers: ClimbTier[] = []
+  bands.forEach((band, tier) => {
+    const items = band.runs.flatMap((run) => run.lessons)
+    // A tier starts halfway into the gap below its first tile; the first tier starts at the floor.
+    const firstY = padBottom + tiles.length * levelGap + tier * tierGap
+    tiers.push({ band, start: tier === 0 ? 0 : firstY - (levelGap + tierGap) / 2, end: 0 })
+    for (const item of items) {
+      // Lesson 1 starts on the left; the path then alternates sides.
+      const side: ClimbSide = tiles.length % 2 === 0 ? 'left' : 'right'
+      const swing = swingFor(tier, tapered)
+      const y = padBottom + tiles.length * levelGap + tier * tierGap
+      tiles.push({ item, tier, side, x: side === 'left' ? 50 - swing : 50 + swing, y })
+    }
+  })
+  const height = (tiles.at(-1)?.y ?? 0) + padTop
+  tiers.forEach((tier, index) => { tier.end = tiers[index + 1]?.start ?? height })
+  return { height, tiles, tiers }
+}
+
+// Which tier a height falls in, and how far through it (0 to 1), for the background fade and banner.
+export function tierAt(tiers: ClimbTier[], height: number): { index: number; within: number } {
+  const found = tiers.findIndex((tier) => height < tier.end)
+  // Above the top of the track counts as the top tier.
+  const tierIndex = found === -1 ? tiers.length - 1 : found
+  const { start, end } = tiers[tierIndex]
+  const within = Math.min(1, Math.max(0, (height - start) / (end - start)))
+  return { index: tierIndex, within }
+}
