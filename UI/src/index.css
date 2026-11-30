@@ -175,6 +175,102 @@
 }
 
 /* Failure animation: Nabu splats into the screen, falls, then sits dazed with stars circling his head (~4.6s). */
+.nabu-cheer {
+  --cheer-duration: 1.2s;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: nabu-cheer-fade var(--cheer-duration) ease both;
+}
+
+.nabu-cheer__scene {
+  position: relative;
+  width: min(42vmin, 260px);
+  aspect-ratio: 1;
+}
+
+.nabu-cheer__portrait {
+  transform-origin: center 82%;
+  animation: nabu-cheer-hop var(--cheer-duration) both;
+}
+
+.nabu-cheer__portrait .nabu-portrait__mouth {
+  animation: nabu-cheer-mouth var(--cheer-duration) both;
+}
+
+.nabu-cheer__grin {
+  opacity: 0;
+  animation: nabu-cheer-grin var(--cheer-duration) both;
+}
+
+.nabu-cheer__check {
+  position: absolute;
+  right: 2%;
+  bottom: 8%;
+  width: 24%;
+  aspect-ratio: 1;
+  font-size: clamp(1rem, 6vmin, 2.5rem);
+  animation: nabu-cheer-check var(--cheer-duration) ease-out both;
+}
+
+.nabu-cheer__star {
+  position: absolute;
+  top: 0;
+  left: 42%;
+  width: 16%;
+  animation: nabu-cheer-star var(--cheer-duration) ease-out both;
+}
+
+.nabu-cheer__star--left { --star-x: -270%; --star-y: -55%; --star-turn: -32deg; }
+.nabu-cheer__star--top { --star-x: 0%; --star-y: -175%; --star-turn: 22deg; }
+.nabu-cheer__star--right { --star-x: 270%; --star-y: -80%; --star-turn: 38deg; }
+
+@keyframes nabu-cheer-fade {
+  0%, 100% { opacity: 0; }
+  12%, 78% { opacity: 1; }
+}
+
+@keyframes nabu-cheer-hop {
+  0% { transform: none; animation-timing-function: ease-in; }
+  14% { transform: scale(1.08, 0.82); animation-timing-function: ease-out; }
+  23% { transform: translateY(-10%) scale(0.94, 1.08) rotate(-3deg); animation-timing-function: ease-out; }
+  36% { transform: translateY(-24%) rotate(-5deg); animation-timing-function: ease-in; }
+  56% { transform: scale(1.07, 0.88) rotate(2deg); animation-timing-function: ease-out; }
+  72%, 100% { transform: none; }
+}
+
+@keyframes nabu-cheer-mouth {
+  0%, 28%, 66%, 100% { opacity: 1; }
+  34%, 60% { opacity: 0; }
+}
+
+@keyframes nabu-cheer-grin {
+  0%, 28%, 66%, 100% { opacity: 0; }
+  34%, 60% { opacity: 1; }
+}
+
+@keyframes nabu-cheer-check {
+  0%, 55% { opacity: 0; transform: scale(0.5); }
+  65% { opacity: 1; transform: scale(1.15); }
+  75%, 100% { opacity: 1; transform: none; }
+}
+
+@keyframes nabu-cheer-star {
+  0%, 34% { opacity: 0; transform: scale(0.4); }
+  44% { opacity: 1; }
+  76%, 100% { opacity: 0; transform: translate(var(--star-x), var(--star-y)) rotate(var(--star-turn)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nabu-cheer { animation-duration: 0.65s; }
+  .nabu-cheer__portrait, .nabu-cheer__check,
+  .nabu-cheer__portrait .nabu-portrait__mouth, .nabu-cheer__grin { animation: none; }
+  .nabu-cheer__star { display: none; }
+}
+
 .nabu-fail {
   --nabu-size: min(42vmin, 320px);
   --orbit-rx: calc(var(--nabu-size) * 0.3);

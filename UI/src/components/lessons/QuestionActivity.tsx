@@ -6,7 +6,7 @@ import type { SpeakingResult } from '../../api/speaking'
 import SpeakingActivity from '../speaking/SpeakingActivity'
 import LessonPicture from './LessonPicture'
 import { HandwritingPractice, SigningPractice } from './LetterPractice'
-import NabuFailAnimation from '../feedback/NabuFailAnimation'
+import NabuAnswerAnimation from '../feedback/NabuAnswerAnimation'
 
 const primary = 'min-h-12 rounded-lg bg-primary px-6 py-3 font-bold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40'
 const secondary = 'min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary disabled:opacity-40'
@@ -41,7 +41,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
   const [written, setWritten] = useState(previous?.answer ?? '')
   const [attempt, setAttempt] = useState<Attempt | null>(previous ?? null)
   const [busy, setBusy] = useState(false)
-  const [failPlay, setFailPlay] = useState<number | null>(null)
+  const [feedbackPlay, setFeedbackPlay] = useState<{ correct: boolean; id: number } | null>(null)
   // After "Check answer" that button disappears; focus moves to what comes next instead of
   // falling back to the top of the page.
   const justChecked = useRef(false)
@@ -86,7 +86,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     }
     setAttempt(next)
     onAttempt(next)
-    if (!next.correct) setFailPlay(Date.now())
+    setFeedbackPlay({ correct: next.correct === true, id: Date.now() })
   }
 
   function speakingComplete(result: SpeakingResult) {
@@ -106,7 +106,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     const next = makeAttempt([], letter, letter === question.letter)
     setAttempt(next)
     onAttempt(next)
-    if (!next.correct) setFailPlay(Date.now())
+    setFeedbackPlay({ correct: next.correct === true, id: Date.now() })
   }
 
   function reviewHandwriting(similarity: number) {
@@ -114,7 +114,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     const next = { ...makeAttempt([], question.letter, null), handwriting: { similarity } }
     setAttempt(next)
     onAttempt(next)
-    if (!canContinueQuestion(question, next)) setFailPlay(Date.now())
+    setFeedbackPlay({ correct: canContinueQuestion(question, next), id: Date.now() })
   }
 
   const showFeedback = attempt && !attempt.skipped && !busy
@@ -128,7 +128,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
 
   return (
     <div>
-      {failPlay !== null && <NabuFailAnimation key={failPlay} onDone={() => setFailPlay(null)} />}
+      {feedbackPlay && <NabuAnswerAnimation key={feedbackPlay.id} correct={feedbackPlay.correct} onDone={() => setFeedbackPlay(null)} />}
       {question.kind === 'speaking' ? (
         <>
           <p className="mb-5 text-muted-foreground">{question.prompt}</p>
