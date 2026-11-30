@@ -1,0 +1,74 @@
+import type { ProgressMap } from './lesson_progress'
+
+// Clay balls are the currency the shop will spend; water is progress only. Clay lives apart
+// from lesson progress because "Practice again" wipes a lesson's run: counting clay from
+// progress would take it back.
+export const clayKey = 'nabu.clay.v1'
+// Fired in this tab when the balance changes (other tabs get the browser's own storage event).
+export const clayChangedEvent = 'nabu.clay.v1'
+export const ballsPerLesson = 10
+
+// claimed: which lessons have already paid out, and when. spent: what the shop has used (0 until it exists).
+// backfilled: lessons finished before clay existed were credited once, quietly.
+export type ClayLedger = { claimed: Record<string, string>; spent: number; backfilled: boolean }
+
+export function emptyLedger(): ClayLedger {
+  return { claimed: {}, spent: 0, backfilled: false }
+}
+
+export function parseLedger(raw: string | null): ClayLedger {
+  try {
+    const value = JSON.parse(raw ?? '{}') as Partial<ClayLedger> | null
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return emptyLedger()
+    const claimed: Record<string, string> = {}
+    if (value.claimed && typeof value.claimed === 'object' && !Array.isArray(value.claimed)) {
+      for (const [lessonId, date] of Object.entries(value.claimed)) {
+        if (typeof date === 'string') claimed[lessonId] = date
+      }
+    }
+    const spent = Number.isInteger(value.spent) && (value.spent as number) > 0 ? (value.spent as number) : 0
+    return { claimed, spent, backfilled: value.backfilled === true }
+  } catch {
+    return emptyLedger()
+  }
+}
+
+export function clayBalance(ledger: ClayLedger): number {
+  return Math.max(0, Object.keys(ledger.claimed).length * ballsPerLesson - ledger.spent)
+}
+
+// Claiming a lesson twice pays nothing, so a refresh, a replay or a second tab can't double-pay.
+export function claimLesson(ledger: ClayLedger, lessonId: string, now: Date): { ledger: ClayLedger; earned: number } {
+  if (ledger.claimed[lessonId]) return { ledger, earned: 0 }
+  return { ledger: { ...ledger, claimed: { ...ledger.claimed, [lessonId]: now.toISOString() } }, earned: ballsPerLesson }
+}
+
+// Runs once per device: lessons finished before clay existed pay out without any animation.
+export function backfillFinishedLessons(ledger: ClayLedger, progress: ProgressMap, now: Date): ClayLedger {
+  if (ledger.backfilled) return ledger
+  const claimed = { ...ledger.claimed }
+  for (const [lessonId, state] of Object.entries(progress)) {
+    if (state.completed && !claimed[lessonId]) claimed[lessonId] = now.toISOString()
+  }
+  return { ...ledger, claimed, backfilled: true }
+}
+
+// ---- Storage (blocked storage means clay can't be saved, never a crash) ----
+
+export function readLedger(): ClayLedger {
+  try { return parseLedger(localStorage.getItem(clayKey)) } catch { return emptyLedger() }
+}
+
+export function saveLedger(ledger: ClayLedger): boolean {
+  try {
+    localStorage.setItem(clayKey, JSON.stringify(ledger))
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Kept separate from saving so the summary can update the counter when the clay balls land, not before.
+export function announceClayChange() {
+  window.dispatchEvent(new Event(clayChangedEvent))
+}

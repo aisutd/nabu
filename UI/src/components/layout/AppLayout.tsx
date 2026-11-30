@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import nabuLogo from '../../assets/NABU_Logo.png'
 import Sidebar from '../sidebar/Sidebar'
+import ClayCounter from '../learner/ClayCounter'
 import GreetingStrip from '../home/GreetingStrip'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import type { PageId } from '../sidebar/sidebar_items'
@@ -22,6 +23,7 @@ export default function AppLayout({ currentPage, children }: Props) {
         <a href="#/home" onClick={() => setMenuOpen(false)} className="rounded-lg">
           <img src={nabuLogo} alt="Nabu home" width={132} height={44} />
         </a>
+        <ClayCounter className="ml-auto mr-3 flex" />
         <button type="button" aria-expanded={menuOpen} aria-controls="app-sidebar" onClick={() => setMenuOpen(!menuOpen)}
           className="min-h-11 rounded-lg border px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
           {menuOpen ? 'Close menu' : 'Menu'}
