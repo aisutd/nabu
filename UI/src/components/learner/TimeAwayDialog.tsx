@@ -2,8 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Lesson } from '../../data/lessons'
 import { lessonHref } from '../../data/learner_dashboard'
 import type { AwayMood } from '../../data/time_away'
-import ClayTablet from './ClayTablet'
-import NabuPortrait from './NabuPortrait'
+import NabuMilestoneScene from './NabuMilestoneScene'
 
 type Props = { mood: AwayMood; daysAway: number; refreshCount: number; next?: Lesson; onClose: () => void }
 
@@ -40,10 +39,7 @@ export default function TimeAwayDialog({ mood, daysAway, refreshCount, next, onC
   return (
     <dialog ref={dialog} aria-labelledby="time-away-title" onClose={onClose}
       className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border bg-card p-6 text-foreground shadow-card backdrop:bg-foreground/50 sm:p-8">
-      <div aria-hidden="true" className="relative mx-auto size-28">
-        <NabuPortrait className="absolute inset-0 size-full" />
-        <ClayTablet mood={mood} className="absolute right-0 bottom-0 w-11" />
-      </div>
+      <NabuMilestoneScene kind="return" mood={mood} />
       <h2 id="time-away-title" className="mt-4 text-center text-2xl font-semibold">{title}</h2>
       <p className="mt-2 text-center text-muted-foreground">{body}</p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">

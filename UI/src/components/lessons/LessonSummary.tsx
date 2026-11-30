@@ -7,8 +7,10 @@ import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } 
 import { isMended, localDay, readTimeAway } from '../../data/time_away'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import { ClayBall } from '../learner/ClayCounter'
+import NabuMilestoneScene from '../learner/NabuMilestoneScene'
 
 type Reward = { earned: number; balance: number; saved: boolean }
+export type Completion = { repaired: boolean; rank?: string }
 
 // React may read a component's first state twice in development. Remembering this visit's
 // claim means the second read gets the same answer instead of "already claimed, 0 drops".
@@ -44,7 +46,7 @@ function clayDuration() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-clay')) || 1000
 }
 
-export default function LessonSummary({ lesson, progress, onRestart }: { lesson: Lesson; progress: LessonProgress; onRestart: () => void }) {
+export default function LessonSummary({ lesson, progress, completion, onRestart }: { lesson: Lesson; progress: LessonProgress; completion: Completion | null; onRestart: () => void }) {
   const summary = lessonSummary(progress, lesson)
   const next = lessons.slice(lessons.findIndex((item) => item.id === lesson.id) + 1).find((item) => item.status === 'ready')
   const [reward] = useState(() => claimClay(lesson.id))
@@ -100,6 +102,12 @@ export default function LessonSummary({ lesson, progress, onRestart }: { lesson:
     <h1 className="mt-2 text-3xl">A little practice, a step forward.</h1><p className="mt-3 text-muted-foreground">You finished “{lesson.title}”.</p>
     {refresh === 'needs-refresh' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">This lesson needs a refresh to mend Nabu’s tablet. Choose <strong>Practice again</strong> below and finish it once more.</p>}
     {refresh === 'refreshed' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">Refreshed. Nabu’s tablet is mending.</p>}
+    {completion?.rank && <p className="mt-4 font-bold">New rank unlocked · {completion.rank}</p>}
+    {completion && <div className="mt-5 flex flex-wrap justify-center gap-4 rounded-lg bg-secondary/50 p-3">
+      <NabuMilestoneScene kind="stamp" />
+      {completion.repaired && <NabuMilestoneScene kind="repair" />}
+      {completion.rank && <NabuMilestoneScene kind="rank" rank={completion.rank} />}
+    </div>}
     {/* Always present, so screen readers announce the clay as soon as it's earned. */}
     <p role="status" className={reward.earned > 0 ? 'mt-4 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 font-extrabold text-clay-text' : 'sr-only'}>
       {reward.earned > 0 && reward.saved && <><ClayBall className="size-5" />+{reward.earned} clay<span className="sr-only">. You now have {reward.balance} clay balls.</span></>}

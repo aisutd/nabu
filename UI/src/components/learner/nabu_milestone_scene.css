@@ -1,0 +1,362 @@
+.nabu-scene,
+.nabu-scene-overlay {
+  --scene-time: 2.35s;
+}
+
+.nabu-scene {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 12rem);
+  height: 8.25rem;
+  margin-inline: auto;
+}
+
+.nabu-scene-overlay {
+  --scene-delay: 0s;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  overflow: clip;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, color-mix(in oklch, var(--card) 92%, transparent) 0%, color-mix(in oklch, var(--foreground) 30%, transparent) 100%);
+  animation: nabu-scene-overlay var(--scene-time) ease var(--scene-delay) both;
+}
+
+.nabu-scene-overlay--repair + .nabu-scene-overlay--rank {
+  --scene-delay: var(--scene-time);
+}
+
+.nabu-scene-overlay .nabu-scene {
+  width: min(80vmin, 32rem);
+  height: auto;
+  aspect-ratio: 16 / 11;
+  container-type: inline-size;
+}
+
+.nabu-scene-overlay .nabu-scene * { animation-delay: var(--scene-delay); }
+.nabu-scene-overlay .nabu-scene__tablet,
+.nabu-scene-overlay .nabu-scene__banner { bottom: 2.5cqw; }
+.nabu-scene-overlay .nabu-scene__banner { font-size: clamp(1rem, 6cqw, 2rem); }
+.nabu-scene-overlay .nabu-scene__mitt { bottom: 13cqw; }
+
+@keyframes nabu-scene-overlay {
+  0% { opacity: 0; }
+  12%, 82% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
+}
+
+.nabu-scene__nabu {
+  left: 18%;
+  top: 0;
+  width: 64%;
+  aspect-ratio: 1;
+  transform-origin: 50% 78%;
+}
+
+.nabu-scene__clay {
+  position: absolute;
+  inset: auto 19% 0.3rem;
+  height: 24%;
+  border: 2px solid var(--kiln-5);
+  border-radius: 42%;
+  background: var(--kiln-2);
+  box-shadow: inset 0 -0.3rem var(--kiln-3);
+  animation: nabu-stamp-impact var(--scene-time) both;
+}
+
+.nabu-scene__stamp {
+  position: absolute;
+  left: 54%;
+  bottom: 19%;
+  width: 30%;
+  height: 43%;
+  transform-origin: center bottom;
+  animation: nabu-stamp-tool var(--scene-time) both;
+}
+
+.nabu-scene__stamp::before,
+.nabu-scene__stamp::after {
+  content: '';
+  position: absolute;
+  border: 2px solid var(--kiln-6);
+  background: var(--kiln-4);
+}
+
+.nabu-scene__stamp::before {
+  inset: 0 37% 25%;
+  border-radius: 50% 50% 20% 20%;
+}
+
+.nabu-scene__stamp::after {
+  inset: 70% 0 0;
+  border-radius: 30%;
+  box-shadow: inset 0 -0.2rem var(--kiln-5);
+}
+
+.nabu-scene__imprint {
+  position: absolute;
+  inset: auto 0 0.62rem;
+  text-align: center;
+  font-weight: 900;
+  color: var(--kiln-6);
+  animation: nabu-stamp-mark var(--scene-time) both;
+}
+
+.nabu-scene--stamp .nabu-scene__nabu { animation: nabu-stamp-nabu var(--scene-time) both; }
+
+@keyframes nabu-stamp-nabu {
+  0%, 100% { transform: none; }
+  18% { transform: translate(9%, 8%) rotate(14deg) scaleY(0.91); }
+  32% { transform: translate(-6%, -6%) rotate(-10deg); }
+  45% { transform: translate(6%, -5%) rotate(8deg); }
+  57% { transform: translateY(13%) scale(1.08, 0.89); }
+  78% { transform: translate(-14%, -6%) rotate(-8deg); }
+}
+
+@keyframes nabu-stamp-tool {
+  0% { transform: translate(15%, -10%) rotate(20deg); }
+  18% { transform: translate(-28%, -18%) rotate(12deg); }
+  32% { transform: translate(-77%, -91%) rotate(-15deg); }
+  45% { transform: translate(-64%, -84%) rotate(12deg); animation-timing-function: ease-in; }
+  57%, 63% { transform: translate(-63%, 12%); }
+  83%, 100% { transform: translate(28%, -36%) rotate(21deg); }
+}
+
+@keyframes nabu-stamp-impact {
+  0%, 53%, 71%, 100% { transform: none; }
+  57% { transform: scale(1.07, 0.83); }
+  64% { transform: scale(0.99, 1.05); }
+}
+
+@keyframes nabu-stamp-mark {
+  0%, 63% { opacity: 0; }
+  72%, 100% { opacity: 1; }
+}
+
+.nabu-scene__tablet {
+  position: absolute;
+  bottom: 0.3rem;
+  left: 35%;
+  width: 30%;
+  aspect-ratio: 4 / 5;
+}
+
+.nabu-scene__half { position: absolute; inset: 0; width: 100%; }
+.nabu-scene__half--left {
+  --half-gap: -11%;
+  --half-turn: -9deg;
+  clip-path: polygon(0 0, 47% 0, 41% 25%, 53% 38%, 38% 55%, 50% 70%, 44% 100%, 0 100%);
+}
+.nabu-scene__half--right {
+  --half-gap: 11%;
+  --half-turn: 9deg;
+  clip-path: polygon(47% 0, 100% 0, 100% 100%, 44% 100%, 50% 70%, 38% 55%, 53% 38%, 41% 25%);
+}
+
+.nabu-scene__half,
+.nabu-scene__mitt { animation: nabu-repair-press var(--scene-time) both; }
+
+.nabu-scene__mitt {
+  position: absolute;
+  bottom: 1.6rem;
+  width: 14%;
+  height: 17%;
+  border: 2px solid var(--kiln-5);
+  border-radius: 50%;
+  background: var(--kiln-2);
+}
+
+.nabu-scene__mitt--left { left: 27%; --half-gap: -42%; --half-turn: -15deg; }
+.nabu-scene__mitt--right { right: 27%; --half-gap: 42%; --half-turn: 15deg; }
+.nabu-scene__tablet--split { animation: nabu-repair-crack var(--scene-time) both; }
+.nabu-scene__tablet--whole { animation: nabu-repair-whole var(--scene-time) both; }
+.nabu-scene--repair .nabu-scene__nabu { animation: nabu-repair-nabu var(--scene-time) both; }
+
+@keyframes nabu-repair-press {
+  0% { transform: translateX(var(--half-gap)) rotate(var(--half-turn)); animation-timing-function: ease-in; }
+  24% { transform: none; }
+  35% { transform: translateX(var(--half-gap)) rotate(var(--half-turn)); animation-timing-function: ease-in; }
+  60%, 100% { transform: none; }
+}
+
+@keyframes nabu-repair-nabu {
+  0%, 38%, 78%, 100% { transform: none; }
+  24% { transform: translateY(9%) scale(1.04, 0.94); }
+  58% { transform: translateY(14%) scale(1.09, 0.86); }
+}
+
+@keyframes nabu-repair-crack {
+  0%, 59% { opacity: 1; }
+  65%, 100% { opacity: 0; }
+}
+
+@keyframes nabu-repair-whole {
+  0%, 59% { opacity: 0; }
+  65%, 100% { opacity: 1; }
+}
+
+.nabu-scene__banner {
+  position: absolute;
+  inset: auto 3% 0.3rem;
+  display: grid;
+  place-items: center;
+  min-height: 2.25rem;
+  padding: 0.2rem 0.5rem;
+  border: 2px solid var(--kiln-5);
+  border-radius: 0.5rem;
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 800;
+  text-align: center;
+  overflow-wrap: anywhere;
+  box-shadow: inset 0 -0.2rem var(--kiln-2);
+  animation: nabu-rank-banner var(--scene-time) both;
+}
+
+.nabu-scene--rank .nabu-scene__nabu { animation: nabu-rank-climb var(--scene-time) both; }
+
+@keyframes nabu-rank-banner {
+  0% { transform: translateY(25%); opacity: 0; }
+  15%, 100% { transform: none; opacity: 1; }
+}
+
+@keyframes nabu-rank-climb {
+  0% { transform: translate(64%, 31%) rotate(21deg) scale(0.78); opacity: 0; }
+  13% { opacity: 1; }
+  26% { transform: translate(55%, 5%) rotate(-13deg) scale(0.88); }
+  38% { transform: translate(60%, 21%) rotate(18deg) scale(0.83); }
+  55% { transform: translate(41%, -14%) rotate(-14deg) scale(0.94); }
+  68% { transform: translate(4%, -9%) rotate(8deg); }
+  77% { transform: translateY(-8%) rotate(-9deg); }
+  85% { transform: translateY(-8%) rotate(9deg); }
+  93% { transform: translateY(-8%) rotate(-6deg); }
+  100% { transform: translateY(-8%); }
+}
+
+.nabu-scene--return .nabu-scene__nabu { animation: nabu-return-peek var(--scene-time) both; }
+.nabu-scene--return .nabu-scene__tablet {
+  left: auto;
+  right: 13%;
+  width: 24%;
+  animation: nabu-return-tablet var(--scene-time) both;
+}
+
+.nabu-scene__wave {
+  position: absolute;
+  top: 40%;
+  left: 65%;
+  width: 12%;
+  height: 16%;
+  border: 2px solid var(--kiln-5);
+  border-radius: 55% 55% 40% 40%;
+  background: var(--kiln-2);
+  transform-origin: bottom left;
+  opacity: 0;
+  animation: nabu-scene-wave var(--scene-time) both;
+}
+
+.nabu-scene--return .nabu-scene__wave { left: 60%; }
+
+@keyframes nabu-scene-wave {
+  0%, 66% { opacity: 0; transform: translateY(38%) rotate(35deg); }
+  73% { opacity: 1; transform: translateY(-14%) rotate(-28deg); }
+  81% { transform: translateY(-14%) rotate(24deg); }
+  90% { opacity: 1; transform: translateY(-14%) rotate(-25deg); }
+  100% { opacity: 0; transform: translateY(38%) rotate(35deg); }
+}
+
+.nabu-scene__dust {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.nabu-scene__dust i {
+  --dust-x: -2.25rem;
+  --dust-y: -1.25rem;
+  position: absolute;
+  bottom: 19%;
+  left: 45%;
+  width: 0.85rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--kiln-2);
+  box-shadow: 0.35rem 0.12rem var(--kiln-3), -0.28rem 0.17rem var(--kiln-1);
+  animation: nabu-scene-dust var(--scene-time) both;
+}
+
+.nabu-scene__dust i:nth-child(2) { --dust-x: 2.7rem; --dust-y: -1.1rem; }
+.nabu-scene__dust i:nth-child(3) { --dust-x: 0.85rem; --dust-y: -2rem; }
+.nabu-scene__dust i:nth-child(4) { --dust-x: -1.05rem; --dust-y: -1.75rem; }
+
+.nabu-scene-overlay .nabu-scene__dust i {
+  --dust-x: -19cqw;
+  --dust-y: -10cqw;
+  width: 7cqw;
+  box-shadow: 3cqw 1cqw var(--kiln-3), -2.4cqw 1.4cqw var(--kiln-1);
+}
+.nabu-scene-overlay .nabu-scene__dust i:nth-child(2) { --dust-x: 23cqw; --dust-y: -9cqw; }
+.nabu-scene-overlay .nabu-scene__dust i:nth-child(3) { --dust-x: 7cqw; --dust-y: -17cqw; }
+.nabu-scene-overlay .nabu-scene__dust i:nth-child(4) { --dust-x: -9cqw; --dust-y: -15cqw; }
+
+@keyframes nabu-scene-dust {
+  0%, 55% { opacity: 0; transform: scale(0.35); }
+  63% { opacity: 1; }
+  88%, 100% { opacity: 0; transform: translate(var(--dust-x), var(--dust-y)) scale(1.25); }
+}
+
+.nabu-scene--return .nabu-scene__dust i {
+  left: 63%;
+  bottom: 24%;
+  animation-name: nabu-return-dust;
+}
+
+@keyframes nabu-return-peek {
+  0%, 100% { transform: none; }
+  20% { transform: translate(-7%, -5%) rotate(-9deg) scale(1.05); }
+  32% { transform: translate(12%, 10%) rotate(17deg) scale(0.96); }
+  50% { transform: translate(-12%, 16%) rotate(-13deg) scale(0.9); }
+  64% { transform: translate(-14%, 6%) rotate(-15deg); }
+  75% { transform: translate(-8%, -7%) rotate(10deg); }
+  84% { transform: translate(-8%, -7%) rotate(-10deg); }
+  92% { transform: translate(-8%, -7%) rotate(7deg); }
+}
+
+@keyframes nabu-return-tablet {
+  0%, 30%, 55%, 100% { transform: none; }
+  39% { transform: rotate(10deg) translateX(7%); }
+}
+
+@keyframes nabu-return-dust {
+  0%, 31% { opacity: 0; transform: scale(0.3); }
+  48% { opacity: 1; transform: translate(-13cqw, -12cqw) scale(2.2); }
+  72%, 100% { opacity: 0; transform: translate(calc(var(--dust-x) - 12.5cqw), var(--dust-y)) scale(1.55); }
+}
+
+.nabu-scene__blow { opacity: 0; animation: nabu-return-blow var(--scene-time) both; }
+.nabu-scene--return .nabu-portrait__mouth { animation: nabu-return-mouth var(--scene-time) both; }
+
+@keyframes nabu-return-blow {
+  0%, 22%, 43%, 100% { opacity: 0; }
+  27%, 37% { opacity: 1; }
+}
+
+@keyframes nabu-return-mouth {
+  0%, 22%, 43%, 100% { opacity: 1; }
+  27%, 37% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nabu-scene * { animation: none; }
+}
+.learner-reduced-motion .nabu-scene * { animation: none !important; }
+
+.learner-reduced-motion .nabu-scene-overlay { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .nabu-scene-overlay { display: none; }
+}
+
+.nabu-scene__dust i,
+.nabu-scene__tablet--split { opacity: 0; }

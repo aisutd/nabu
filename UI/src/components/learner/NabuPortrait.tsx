@@ -10,7 +10,8 @@ import mouthUrl from '../../assets/Nabu - mouth.png'
 export default function NabuPortrait({ className = 'relative size-32', expression }: { className?: string; expression?: ReactNode }) {
   return (
     <span aria-hidden="true" className={`block ${className}`}>
-      {[handUrl, blushUrl, eyesUrl].map((layer) => <img key={layer} src={layer} alt="" className="absolute inset-0 size-full" />)}
+      {[handUrl, blushUrl].map((layer) => <img key={layer} src={layer} alt="" className="absolute inset-0 size-full" />)}
+      <img src={eyesUrl} alt="" className="nabu-portrait__eyes absolute inset-0 size-full" />
       <img src={mouthUrl} alt="" className="nabu-portrait__mouth absolute inset-0 size-full" />
       {expression}
     </span>

@@ -11,11 +11,13 @@ export default function useLessonProgress() {
   const [storageError, setStorageError] = useState(false)
 
   function update(lesson: Lesson, transform: (value: ReturnType<typeof emptyProgress>) => ReturnType<typeof emptyProgress>) {
-    const next = { ...current.current, [lesson.id]: transform(current.current[lesson.id] ?? emptyProgress()) }
+    const run = transform(current.current[lesson.id] ?? emptyProgress())
+    const next = { ...current.current, [lesson.id]: run }
     current.current = next
     setProgress(next)
     try { localStorage.setItem(progressKey, JSON.stringify(next)); setStorageError(false) }
     catch { setStorageError(true) }
+    return run
   }
 
   return {

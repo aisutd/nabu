@@ -41,7 +41,8 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
   const [written, setWritten] = useState(previous?.answer ?? '')
   const [attempt, setAttempt] = useState<Attempt | null>(previous ?? null)
   const [busy, setBusy] = useState(false)
-  const [feedbackPlay, setFeedbackPlay] = useState<{ correct: boolean; id: number } | null>(null)
+  const [feedbackPlay, setFeedbackPlay] = useState<{ correct: boolean; recovered: boolean; id: number } | null>(null)
+  const missed = useRef(!!previous && !previous.skipped && !canContinueQuestion(question, previous))
   // After "Check answer" that button disappears; focus moves to what comes next instead of
   // falling back to the top of the page.
   const justChecked = useRef(false)
@@ -68,6 +69,14 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     return { questionId: question.id, answerIds, answer, correct, skipped, createdAt: new Date().toISOString() }
   }
 
+  function submitAnswer(next: Attempt) {
+    const correct = canContinueQuestion(question, next)
+    setFeedbackPlay({ correct, recovered: correct && missed.current, id: Date.now() })
+    missed.current = !correct
+    setAttempt(next)
+    onAttempt(next)
+  }
+
   function checkAnswer() {
     if (checked) return
     justChecked.current = true
@@ -84,9 +93,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     } else {
       return
     }
-    setAttempt(next)
-    onAttempt(next)
-    setFeedbackPlay({ correct: next.correct === true, id: Date.now() })
+    submitAnswer(next)
   }
 
   function speakingComplete(result: SpeakingResult) {
@@ -104,17 +111,13 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
   function checkSign(letter: string) {
     if (question.kind !== 'signing') return
     const next = makeAttempt([], letter, letter === question.letter)
-    setAttempt(next)
-    onAttempt(next)
-    setFeedbackPlay({ correct: next.correct === true, id: Date.now() })
+    submitAnswer(next)
   }
 
   function reviewHandwriting(similarity: number) {
     if (question.kind !== 'handwriting') return
     const next = { ...makeAttempt([], question.letter, null), handwriting: { similarity } }
-    setAttempt(next)
-    onAttempt(next)
-    setFeedbackPlay({ correct: canContinueQuestion(question, next), id: Date.now() })
+    submitAnswer(next)
   }
 
   const showFeedback = attempt && !attempt.skipped && !busy
@@ -128,11 +131,11 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
 
   return (
     <div>
-      {feedbackPlay && <NabuAnswerAnimation key={feedbackPlay.id} correct={feedbackPlay.correct} onDone={() => setFeedbackPlay(null)} />}
+      {feedbackPlay && <NabuAnswerAnimation key={feedbackPlay.id} correct={feedbackPlay.correct} recovered={feedbackPlay.recovered} onDone={() => setFeedbackPlay(null)} />}
       {question.kind === 'speaking' ? (
         <>
           <p className="mb-5 text-muted-foreground">{question.prompt}</p>
-          <SpeakingActivity exerciseId={question.exerciseId} showReference={question.showReference}
+          <SpeakingActivity exerciseId={question.exerciseId} showReference={question.showReference} previousMismatch={previous?.speaking?.match === false}
             onComplete={speakingComplete} onAttemptReset={() => setAttempt(null)} onBusyChange={reportBusy} />
         </>
       ) : question.kind === 'signing' ? (

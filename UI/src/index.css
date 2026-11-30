@@ -264,11 +264,93 @@
   76%, 100% { opacity: 0; transform: translate(var(--star-x), var(--star-y)) rotate(var(--star-turn)); }
 }
 
+.nabu-cheer--recovery { --cheer-duration: 2.15s; }
+.nabu-cheer--recovery .nabu-cheer__scene { width: min(56vmin, 360px); }
+.nabu-cheer--recovery .nabu-cheer__portrait { animation-name: nabu-recovery-nabu; }
+.nabu-cheer--recovery .nabu-portrait__eyes,
+.nabu-cheer--recovery .nabu-portrait__mouth { animation: nabu-recovery-normal var(--cheer-duration) both; }
+.nabu-cheer--recovery .nabu-cheer__grin { animation-name: nabu-recovery-grin; }
+.nabu-cheer__dazed { opacity: 0; animation: nabu-recovery-dazed var(--cheer-duration) both; }
+
+.nabu-cheer__swat {
+  position: absolute;
+  top: 43%;
+  left: 67%;
+  width: 14%;
+  aspect-ratio: 1;
+  border: 2px solid var(--kiln-5);
+  border-radius: 50%;
+  background: var(--kiln-2);
+  opacity: 0;
+  animation: nabu-recovery-swat var(--cheer-duration) both;
+}
+
+.nabu-cheer__trophy {
+  position: absolute;
+  top: 12%;
+  left: 45%;
+  width: 19%;
+  animation: nabu-recovery-star var(--cheer-duration) both;
+}
+
+@keyframes nabu-recovery-nabu {
+  0%, 100% { transform: none; }
+  15% { transform: rotate(-8deg); }
+  29% { transform: translateX(8%) rotate(12deg); }
+  39% { transform: translateX(-6%) rotate(-7deg); }
+  55% { transform: translate(7%, 1%) rotate(8deg); }
+  68% { transform: translateY(-11%) rotate(-5deg); }
+  82% { transform: translateY(-5%); }
+}
+
+@keyframes nabu-recovery-normal {
+  0%, 55% { opacity: 0; }
+  63%, 100% { opacity: 1; }
+}
+
+@keyframes nabu-recovery-dazed {
+  0%, 55% { opacity: 1; }
+  63%, 100% { opacity: 0; }
+}
+
+@keyframes nabu-recovery-grin {
+  0%, 55% { opacity: 0; }
+  63%, 100% { opacity: 1; }
+}
+
+.nabu-cheer--recovery .nabu-portrait__mouth { animation-name: nabu-recovery-hide-mouth; }
+
+@keyframes nabu-recovery-hide-mouth {
+  from, to { opacity: 0; }
+}
+
+@keyframes nabu-recovery-swat {
+  0%, 18% { opacity: 0; transform: none; }
+  23% { opacity: 1; transform: translate(42%, -40%) rotate(20deg); }
+  30% { transform: translate(120%, -130%) rotate(-18deg); }
+  39% { transform: none; }
+  56% { transform: translate(70%, -135%); }
+  71%, 100% { opacity: 1; transform: translate(58%, -223%); }
+}
+
+@keyframes nabu-recovery-star {
+  0% { transform: translate(-100%, 40%) scale(0.68); }
+  15% { transform: translate(65%, -56%) rotate(90deg) scale(0.74); }
+  28% { transform: translate(185%, 46%) rotate(165deg) scale(0.78); }
+  39% { transform: translate(5%, 70%) rotate(270deg) scale(0.65); }
+  48% { transform: translate(-71%, -20%) rotate(320deg) scale(0.72); }
+  56% { transform: translate(177%, 54%) rotate(360deg) scale(0.78); }
+  71%, 100% { transform: translate(154%, -28%) rotate(375deg) scale(1.15); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nabu-cheer { animation-duration: 0.65s; }
+  .nabu-cheer--recovery .nabu-cheer__scene { width: min(42vmin, 260px); }
   .nabu-cheer__portrait, .nabu-cheer__check,
-  .nabu-cheer__portrait .nabu-portrait__mouth, .nabu-cheer__grin { animation: none; }
-  .nabu-cheer__star { display: none; }
+  .nabu-cheer__portrait .nabu-portrait__mouth, .nabu-cheer__grin,
+  .nabu-cheer--recovery .nabu-cheer__portrait, .nabu-cheer--recovery .nabu-portrait__eyes,
+  .nabu-cheer--recovery .nabu-portrait__mouth, .nabu-cheer--recovery .nabu-cheer__grin { animation: none; }
+  .nabu-cheer__star, .nabu-cheer__trophy, .nabu-cheer__swat, .nabu-cheer__dazed { display: none; }
 }
 
 .nabu-fail {
@@ -344,7 +426,6 @@
   height: 100%;
 }
 
-.nabu-fail__face { stroke: var(--foreground); }
 
 /* Normal face until the splat (0.35s), then dazed. */
 .nabu-fail__face-happy { opacity: 0; animation: nabu-fail-happy 4.6s linear forwards; }
