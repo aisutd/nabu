@@ -11,8 +11,6 @@ const lessonTotal = bands.reduce((sum, band) => sum + band.total, 0)
 const kilnCount = englishRanksV1.length
 // The background moves at most 60% of the way to the next tier's colour, so each tier keeps its own look.
 const maxBlendPercent = 60
-// Matches the 40rem breakpoint in index.css where tiles grow.
-const taperedQuery = '(min-width: 40rem)'
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 
 // A short, quiet knock from the brand kit demo: a falling low tone plus a muffled tap.
@@ -67,10 +65,9 @@ function kilnNumber(tier: number) {
 type Props = { progress: ProgressMap; recommendedId?: string; rankSound: boolean }
 
 export default function LessonMap({ progress, recommendedId, rankSound }: Props) {
-  const tapered = useMediaQuery(taperedQuery)
   const systemReducedMotion = useMediaQuery(reducedMotionQuery)
   const reducedMotion = useLearnerPreferences().reducedMotion || systemReducedMotion
-  const layout = climbLayout(bands, tapered)
+  const layout = climbLayout(bands)
   const scroller = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
   const [tierIndex, setTierIndex] = useState(0)

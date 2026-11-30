@@ -73,7 +73,7 @@ test('search matches unit, title, description and category, ignoring accents and
 })
 
 test('the climb puts lesson 1 at the bottom and keeps curriculum order going up', () => {
-  const layout = map.climbLayout(map.buildLessonMap(), true)
+  const layout = map.climbLayout(map.buildLessonMap())
   assert.equal(layout.tiles.length, data.lessons.length)
   assert.equal(layout.tiles[0].item.lesson.id, data.lessons[0].id)
   for (let i = 1; i < layout.tiles.length; i++) {
@@ -83,21 +83,14 @@ test('the climb puts lesson 1 at the bottom and keeps curriculum order going up'
   assert.ok(layout.height > layout.tiles.at(-1).y)
 })
 
-test('wide screens taper tier by tier; phones keep one swing', () => {
-  const bands = map.buildLessonMap()
-  const swing = (tile) => Math.abs(tile.x - 50)
-  const tapered = map.climbLayout(bands, true)
-  const firstOfTier = (layout, tier) => layout.tiles.find((tile) => tile.tier === tier)
-  assert.deepEqual(plain(bands.map((_, tier) => swing(firstOfTier(tapered, tier)))), plain(map.tierSwings))
-  const phone = map.climbLayout(bands, false)
-  assert.ok(phone.tiles.every((tile) => swing(tile) === map.phoneSwing))
-  for (const layout of [tapered, phone]) {
-    assert.ok(layout.tiles.every((tile) => tile.x > 0 && tile.x < 100), 'every tile stays inside the track')
-  }
+test('the zigzag keeps the same width all the way up', () => {
+  const layout = map.climbLayout(map.buildLessonMap())
+  assert.ok(layout.tiles.every((tile) => Math.abs(tile.x - 50) === map.climbSwing), 'every rank swings the same distance')
+  assert.ok(layout.tiles.every((tile) => tile.x > 0 && tile.x < 100), 'every tile stays inside the track')
 })
 
 test('tiers cover the whole track without gaps, and tierAt finds them', () => {
-  const layout = map.climbLayout(map.buildLessonMap(), true)
+  const layout = map.climbLayout(map.buildLessonMap())
   assert.equal(layout.tiers[0].start, 0)
   assert.equal(layout.tiers.at(-1).end, layout.height)
   layout.tiers.slice(1).forEach((tier, i) => assert.equal(tier.start, layout.tiers[i].end))

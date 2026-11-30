@@ -106,23 +106,17 @@ export function searchLessons(query: string): MapLesson[] {
 // Pixel spacing from the brand kit's ziggurat demo. Heights are measured up from the
 // bottom of the track, because lesson 1 sits at the bottom and learners climb up.
 export const climbSpacing = { levelGap: 84, tierGap: 70, padBottom: 100, padTop: 150 }
-// How far tiles swing from the middle, as a % of the track width, tier by tier, so the
-// climb tapers into a ziggurat on wide screens.
-export const tierSwings = [34, 28, 23, 18, 13, 9, 6]
-// Phones keep one swing for every tier: tapering there would crowd tiles and their cards.
-export const phoneSwing = 26
+// How far tiles swing from the middle, as a % of the track width. The same on every rank and
+// screen size (owner's call, 2026-11-30: an evenly spaced climb reads better than one that
+// narrows toward the top), and small enough to leave room for a tile's card at 320px.
+export const climbSwing = 26
 
 export type ClimbSide = 'left' | 'right'
 export type ClimbTile = { item: MapLesson; tier: number; side: ClimbSide; x: number; y: number }
 export type ClimbTier = { band: RankBand; start: number; end: number }
 export type ClimbLayout = { height: number; tiles: ClimbTile[]; tiers: ClimbTier[] }
 
-function swingFor(tier: number, tapered: boolean): number {
-  if (!tapered) return phoneSwing
-  return tierSwings[Math.min(tier, tierSwings.length - 1)]
-}
-
-export function climbLayout(bands: RankBand[], tapered: boolean): ClimbLayout {
+export function climbLayout(bands: RankBand[]): ClimbLayout {
   const { levelGap, tierGap, padBottom, padTop } = climbSpacing
   const tiles: ClimbTile[] = []
   const tiers: ClimbTier[] = []
@@ -134,9 +128,8 @@ export function climbLayout(bands: RankBand[], tapered: boolean): ClimbLayout {
     for (const item of items) {
       // Lesson 1 starts on the left; the path then alternates sides.
       const side: ClimbSide = tiles.length % 2 === 0 ? 'left' : 'right'
-      const swing = swingFor(tier, tapered)
       const y = padBottom + tiles.length * levelGap + tier * tierGap
-      tiles.push({ item, tier, side, x: side === 'left' ? 50 - swing : 50 + swing, y })
+      tiles.push({ item, tier, side, x: side === 'left' ? 50 - climbSwing : 50 + climbSwing, y })
     }
   })
   const height = (tiles.at(-1)?.y ?? 0) + padTop
