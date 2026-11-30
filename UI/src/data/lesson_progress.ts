@@ -37,7 +37,8 @@ export function parseProgress(raw: string | null): ProgressMap {
       if (!item || !Number.isInteger(item.cursor) || item.cursor < 0 || item.cursor > lesson.questions.length || typeof item.completed !== 'boolean' || !Array.isArray(item.attempts)) continue
       const finishedBeforeExpansion = item.completed && item.cursor === lesson.previousQuestionCount
       if (!finishedBeforeExpansion && item.completed !== (item.cursor === lesson.questions.length)) continue
-      const attempts = item.attempts.filter((attempt) => attempt && lesson.questions.some((question) => question.id === attempt.questionId) && Array.isArray(attempt.answerIds) && attempt.answerIds.every((id) => typeof id === 'string') && typeof attempt.answer === 'string' && (attempt.correct === null || typeof attempt.correct === 'boolean') && typeof attempt.skipped === 'boolean' && typeof attempt.createdAt === 'string')
+      const knownIds = new Set([...lesson.questions.map((question) => question.id), ...Object.values(lesson.replacedQuestionIds ?? {})])
+      const attempts = item.attempts.filter((attempt) => attempt && knownIds.has(attempt.questionId) && Array.isArray(attempt.answerIds) && attempt.answerIds.every((id) => typeof id === 'string') && typeof attempt.answer === 'string' && (attempt.correct === null || typeof attempt.correct === 'boolean') && typeof attempt.skipped === 'boolean' && typeof attempt.createdAt === 'string')
       output[lesson.id] = { cursor: finishedBeforeExpansion ? lesson.questions.length : item.cursor, completed: item.completed, attempts }
     }
     return output
@@ -70,7 +71,10 @@ export function advanceProgress(progress: LessonProgress, lesson: Lesson, allowS
 }
 
 export function lessonSummary(progress: LessonProgress, lesson: Lesson) {
-  const latest = lesson.questions.map((question) => progress.attempts.filter((attempt) => attempt.questionId === question.id).at(-1))
+  const latest = lesson.questions.map((question) => {
+    const oldId = lesson.replacedQuestionIds?.[question.id]
+    return progress.attempts.findLast((attempt) => attempt.questionId === question.id || attempt.questionId === oldId)
+  })
   return {
     attempts: progress.attempts.filter((attempt) => !attempt.skipped).length,
     reviewed: latest.filter((attempt) => attempt && !attempt.skipped).length,
