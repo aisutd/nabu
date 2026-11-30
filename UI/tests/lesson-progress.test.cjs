@@ -33,11 +33,20 @@ test('resume retains attempts and cursor while filtering invalid question IDs', 
   assert.equal(restored.cursor, 1)
   assert.equal(restored.attempts.length, 1)
 })
+test('saved completions survive appended vocabulary questions', () => {
+  const saved = { [lesson.id]: { cursor: 3, completed: true, attempts: [attempt('apple'), attempt('back'), attempt('june')] } }
+  const restored = progress.parseProgress(JSON.stringify(saved))[lesson.id]
+  assert.equal(restored.completed, true)
+  assert.equal(restored.cursor, lesson.questions.length)
+  assert.equal(restored.attempts.length, 3)
+})
 test('completion is set only when the final question is advanced', () => {
   let state = { ...progress.emptyProgress(), attempts: lesson.questions.map((question) => attempt(question.id)) }
+  for (let index = 0; index < lesson.questions.length - 1; index++) {
+    state = progress.advanceProgress(state, lesson)
+    assert.equal(state.completed, false)
+  }
   state = progress.advanceProgress(state, lesson)
-  assert.equal(state.completed, false)
-  state = progress.advanceProgress(progress.advanceProgress(state, lesson), lesson)
   assert.equal(state.completed, true)
   assert.equal(progress.advanceProgress(state, lesson).cursor, lesson.questions.length)
 })
