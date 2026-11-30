@@ -105,3 +105,29 @@ test('tiers cover the whole track without gaps, and tierAt finds them', () => {
   assert.deepEqual(plain(map.tierAt(layout.tiers, -50)), { index: 0, within: 0 })
   assert.deepEqual(plain(map.tierAt(layout.tiers, layout.height + 50)), { index: 6, within: 1 })
 })
+
+test('climb position follows the next lesson, rank by rank', () => {
+  const bands = map.buildLessonMap()
+  const done = (ids) => Object.fromEntries(ids.map((id) => [id, { cursor: 1, completed: true, attempts: [] }]))
+  const fresh = map.climbPosition({}, 'meet-the-words')
+  assert.deepEqual(plain([fresh.band.name, fresh.done, fresh.total, fresh.nextRankName, fresh.allDone]), ['Clay Gatherer', 0, 10, 'Tablet-House Student', false])
+  const firstRank = done(bands[0].lessonIds)
+  const second = map.climbPosition(firstRank, bands[1].lessonIds[0])
+  assert.deepEqual(plain([second.band.number, second.done, second.total]), [2, 0, 9])
+  // On the last lesson of a rank, you're still in that rank with one to go.
+  const lastOfFirst = done(bands[0].lessonIds.slice(0, -1))
+  const nearlyThere = map.climbPosition(lastOfFirst, bands[0].lessonIds.at(-1))
+  assert.deepEqual(plain([nearlyThere.band.number, nearlyThere.done, nearlyThere.total]), [1, 9, 10])
+  const top = map.climbPosition(done(bands[6].lessonIds), bands[6].lessonIds[0])
+  assert.equal(top.nextRankName, undefined, 'nothing above the top rank')
+})
+
+test('climb position handles finishing everything and an unknown next lesson', () => {
+  const bands = map.buildLessonMap()
+  const all = Object.fromEntries(data.lessons.map((lesson) => [lesson.id, { cursor: 1, completed: true, attempts: [] }]))
+  const finished = map.climbPosition(all, undefined)
+  assert.deepEqual(plain([finished.allDone, finished.band.name, finished.done, finished.total]), [true, 'Keeper of the Tablet', 2, 2])
+  const firstRankDone = Object.fromEntries(bands[0].lessonIds.map((id) => [id, { cursor: 1, completed: true, attempts: [] }]))
+  const unknown = map.climbPosition(firstRankDone, 'no-such-lesson')
+  assert.deepEqual(plain([unknown.allDone, unknown.band.number]), [false, 2])
+})

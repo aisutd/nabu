@@ -1,4 +1,4 @@
-import ContinueLesson from '../../components/learner/ContinueLesson'
+import HomeProgressCard from '../../components/learner/HomeProgressCard'
 import WeeklyProgress from '../../components/learner/WeeklyProgress'
 import { learningDashboard } from '../../data/learner_dashboard'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
@@ -30,7 +30,7 @@ export default function HomePage() {
         </a>
       </header>
       {dailyReminder && !dashboard.activity[dashboard.today] && <p className="rounded-lg border bg-warning/15 p-3 text-sm">Your daily practice is ready. A lesson question or recorded take counts toward today.</p>}
-      <ContinueLesson lesson={next} cursor={next ? progress[next.id]?.cursor : 0} />
+      <HomeProgressCard progress={progress} next={next} />
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading" className="mb-3 text-2xl font-semibold">Practice a skill</h2>
         <div className="grid gap-3 sm:grid-cols-3">

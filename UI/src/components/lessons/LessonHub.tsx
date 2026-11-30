@@ -8,10 +8,7 @@ import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import ContinueLesson from '../learner/ContinueLesson'
 import LessonMap from './LessonMap'
 import LessonSearchResults from './LessonSearchResults'
-import handUrl from '../../assets/Nabu - Hand.png'
-import blushUrl from '../../assets/Nabu - blush.png'
-import eyesUrl from '../../assets/Nabu - Eyes.png'
-import mouthUrl from '../../assets/Nabu - mouth.png'
+import NabuPortrait from '../learner/NabuPortrait'
 
 // Remembers which lesson was opened so coming back lands on its tile, once.
 const returnKey = 'nabu.lesson-map.return'
@@ -59,14 +56,6 @@ function rememberClickedLesson(event: MouseEvent<HTMLDivElement>) {
 
 function systemPrefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
-function NabuPortrait() {
-  return (
-    <div aria-hidden="true" className="relative mx-auto size-32">
-      {[handUrl, blushUrl, eyesUrl, mouthUrl].map((layer) => <img key={layer} src={layer} alt="" className="absolute inset-0 size-full" />)}
-    </div>
-  )
 }
 
 function AllCompleteCard() {
@@ -154,7 +143,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
           <div className="hidden gap-4 lg:grid">
             {next ? <ContinueLesson lesson={next} cursor={progress[next.id]?.cursor} compact /> : <AllCompleteCard />}
             {jumpButton}
-            <NabuPortrait />
+            <NabuPortrait className="relative mx-auto size-32" />
           </div>
           <section className="rounded-xl border bg-card p-5 shadow-card">
             <h2 className="text-xl font-semibold">Lesson goal</h2>

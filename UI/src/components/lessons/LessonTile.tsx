@@ -3,10 +3,7 @@ import type { LessonProgress } from '../../data/lesson_progress'
 import { lessonHref } from '../../data/learner_dashboard'
 import { lessonTileId, tileStatus } from '../../data/lesson_map'
 import type { ClimbTile, TileStatus } from '../../data/lesson_map'
-import handUrl from '../../assets/Nabu - Hand.png'
-import blushUrl from '../../assets/Nabu - blush.png'
-import eyesUrl from '../../assets/Nabu - Eyes.png'
-import mouthUrl from '../../assets/Nabu - mouth.png'
+import NabuPortrait from '../learner/NabuPortrait'
 
 const actionWords: Record<TileStatus['kind'], string> = { start: 'Start', resume: 'Resume', completed: 'Review', preview: 'Preview' }
 const progressNotes: Record<TileStatus['kind'], string> = { start: 'Not started yet', resume: '', completed: 'Completed', preview: 'Coming soon' }
@@ -57,11 +54,7 @@ export default function LessonTile({ tile, progress, current, open, onOpen, onLe
   return (
     <li data-climb-tile={lesson.id} onMouseEnter={() => onOpen(lesson.id)} onMouseLeave={() => onLeave(lesson.id)} onFocus={() => onOpen(lesson.id)} onKeyDown={closeOnEscape}
       className={`absolute -translate-x-1/2 translate-y-1/2 ${open ? 'z-20' : 'z-10'}`} style={{ left: `${tile.x}%`, bottom: tile.y }}>
-      {current && (
-        <span aria-hidden="true" className="absolute bottom-full left-1/2 size-20 -translate-x-1/2 translate-y-6">
-          {[handUrl, blushUrl, eyesUrl, mouthUrl].map((layer) => <img key={layer} src={layer} alt="" className="absolute inset-0 size-full" />)}
-        </span>
-      )}
+      {current && <NabuPortrait className="absolute bottom-full left-1/2 size-20 -translate-x-1/2 translate-y-6" />}
       <button id={tileId} type="button" aria-expanded={open} aria-controls={cardId} onClick={openFromTap}
         style={{ width: tileSize, height: tileSize }}
         // The cream ring inside the red outline keeps focus visible on every kiln band.

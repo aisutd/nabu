@@ -153,3 +153,20 @@ export function tierAt(tiers: ClimbTier[], height: number): { index: number; wit
   const within = Math.min(1, Math.max(0, (height - start) / (end - start)))
   return { index: tierIndex, within }
 }
+
+// ---- Where the learner is climbing (Home's progress card) ----
+// This is a position, not an earned rank: "Practice again" wipes a lesson's finished state,
+// so a rank shown as a trophy could vanish on a replay. A position just moves the bar.
+export type ClimbPosition = { band: RankBand; rankCount: number; done: number; total: number; nextRankName?: string; allDone: boolean }
+
+export function climbPosition(progress: Record<string, LessonProgress | undefined>, nextLessonId?: string): ClimbPosition {
+  const bands = buildLessonMap()
+  const rankCount = englishRanksV1.length
+  const holdsNext = bands.findIndex((band) => nextLessonId !== undefined && band.lessonIds.includes(nextLessonId))
+  // An unknown next lesson falls back to the first rank with something left to do.
+  const firstUnfinished = bands.findIndex((band) => bandCompletedCount(band, progress) < band.total)
+  const allDone = holdsNext === -1 && firstUnfinished === -1
+  const index = holdsNext !== -1 ? holdsNext : allDone ? bands.length - 1 : firstUnfinished
+  const band = bands[index]
+  return { band, rankCount, done: bandCompletedCount(band, progress), total: band.total, nextRankName: bands[index + 1]?.name, allDone }
+}
