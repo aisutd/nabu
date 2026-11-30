@@ -17,6 +17,7 @@ export type Lesson = {
   status: 'ready' | 'coming-soon'
   questions: Question[]
   previousQuestionCount?: number
+  replacedQuestionIds?: Record<string, string>
   preview?: string
 }
 
@@ -26,28 +27,31 @@ const foundations: Lesson[] = [
   {
     id: 'meet-the-words', title: 'Meet the words', category: 'Picture matching', symbol: '01', duration: '2 min', status: 'ready',
     description: 'Connect a picture with an English word.',
+    replacedQuestionIds: { spoiled: 'apple', shoulders: 'back', 'day-of-month': 'june' },
     questions: [
-      { id: 'apple', kind: 'choice', prompt: 'This apple is no longer good to eat. Which word describes it?', picture: 'apple', options: [{ id: 'bad', text: 'bad' }, { id: 'back', text: 'back' }, { id: 'june', text: 'June' }], answer: 'bad', explanation: '“Bad” can describe food that is spoiled or no longer good to eat.' },
-      { id: 'back', kind: 'choice', prompt: 'Which part of the person is facing you?', picture: 'back', options: [{ id: 'bail', text: 'bail' }, { id: 'back', text: 'back' }, { id: 'june', text: 'June' }], answer: 'back', explanation: 'Your back is the rear part of your body, opposite your chest.' },
-      { id: 'june', kind: 'choice', prompt: 'Which word names the sixth month of the year?', picture: 'calendar', options: [{ id: 'kent', text: 'Kent' }, { id: 'bad', text: 'bad' }, { id: 'june', text: 'June' }], answer: 'june', explanation: 'June is the sixth month. Month names begin with a capital letter.' },
+      { ...choose('spoiled', 'The apple has gone soft and smells sour. Which word describes it?', ['Fresh', 'Spoiled', 'Sweet'], 1, '“Spoiled” means food has gone off and is no longer good to eat.'), picture: 'apple' },
+      { ...choose('shoulders', 'What are the parts at the top of the arms called?', ['Elbows', 'Wrists', 'Shoulders'], 2, 'Your shoulders are where your arms join the upper part of your body.'), picture: 'back' },
+      { ...choose('day-of-month', 'What can the number 6 tell you on a calendar page?', ['The day of the month', 'The temperature', 'The time of day'], 0, 'A calendar can show the day of the month. This page shows the sixth day.'), picture: 'calendar' },
     ],
   },
   {
     id: 'find-the-meaning', title: 'Find the meaning', category: 'Word meanings', symbol: '02', duration: '2 min', status: 'ready',
     description: 'Use the sentence to discover what each word means.',
+    replacedQuestionIds: { share: 'bail', borrow: 'kent', nearby: 'returned' },
     questions: [
-      { id: 'bail', kind: 'choice', prompt: 'What does “bail” mean in this sentence?', context: 'We use a bucket to bail water out of the boat.', options: [{ id: 'remove', text: 'Remove water from the boat' }, { id: 'paint', text: 'Paint the boat' }, { id: 'fill', text: 'Fill the boat with water' }], answer: 'remove', explanation: 'Here, “bail” means to scoop water out of a boat. A word can have other meanings in different contexts.' },
-      { id: 'kent', kind: 'choice', prompt: 'What does “Kent” refer to here?', context: 'My friend Kent is back.', options: [{ id: 'month', text: 'A month of the year' }, { id: 'person', text: 'A person’s name' }, { id: 'action', text: 'An action' }], answer: 'person', explanation: 'In this sentence, Kent is a person’s name. Names begin with a capital letter.' },
-      { id: 'returned', kind: 'choice', prompt: 'What does “back” mean here?', context: 'Kent went away yesterday. Now he is back.', options: [{ id: 'returned', text: 'He has returned' }, { id: 'left', text: 'He is leaving' }, { id: 'month', text: 'It is a new month' }], answer: 'returned', explanation: '“Back” can mean returned to a place. It can also name a part of the body.' },
+      { ...choose('share', 'What does “share” mean here?', ['Keep it all', 'Give someone part of it', 'Throw it away'], 1, 'When you share something, you let someone else have or use part of it.'), context: 'I can share my lunch with you. Let’s each take half.' },
+      { ...choose('borrow', 'What does “borrow” mean here?', ['Take it for a while and return it', 'Buy it from a shop', 'Give it away'], 0, 'When you borrow something, you use it for a while and then return it.'), context: 'Can I borrow your pencil? I’ll return it after class.' },
+      { ...choose('nearby', 'What does “nearby” mean here?', ['Very far away', 'Inside the house', 'Close to where you are'], 2, '“Nearby” means close to the place you are talking about.'), context: 'The park is nearby. We can walk there in two minutes.' },
     ],
   },
   {
     id: 'build-a-sentence', title: 'Build a sentence', category: 'Word order', symbol: '03', duration: '3 min', status: 'ready',
     description: 'Put familiar words in the right order.',
+    replacedQuestionIds: { 'share-lunch': 'kent-back', 'borrow-pencil': 'june-month', 'park-nearby': 'bad-apple' },
     questions: [
-      { id: 'kent-back', kind: 'sentence', prompt: 'Build a sentence saying that Kent has returned.', tokens: [{ id: 'back', text: 'back' }, { id: 'kent', text: 'Kent' }, { id: 'dot', text: '.' }, { id: 'is', text: 'is' }], order: ['kent', 'is', 'back', 'dot'], explanation: 'Kent is back.' },
-      { id: 'june-month', kind: 'sentence', prompt: 'Build a sentence describing June.', tokens: [{ id: 'month', text: 'month' }, { id: 'a', text: 'a' }, { id: 'june', text: 'June' }, { id: 'dot', text: '.' }, { id: 'is', text: 'is' }], order: ['june', 'is', 'a', 'month', 'dot'], explanation: 'June is a month.' },
-      { id: 'bad-apple', kind: 'sentence', prompt: 'Build a sentence about an apple that is spoiled.', tokens: [{ id: 'is', text: 'is' }, { id: 'bad', text: 'bad' }, { id: 'this', text: 'This' }, { id: 'dot', text: '.' }, { id: 'apple', text: 'apple' }], order: ['this', 'apple', 'is', 'bad', 'dot'], explanation: 'This apple is bad.' },
+      arrange('share-lunch', 'Offer to share your lunch. Start with “I”.', ['my lunch.', 'share', 'I', 'can'], [2, 3, 1, 0]),
+      arrange('borrow-pencil', 'Ask to borrow a pencil. Start with “Can”.', ['borrow', 'a pencil?', 'Can', 'I'], [2, 3, 0, 1]),
+      arrange('park-nearby', 'Say that the park is close. Use “nearby”.', ['nearby.', 'park', 'is', 'The'], [3, 1, 2, 0]),
     ],
   },
   {

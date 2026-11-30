@@ -40,6 +40,13 @@ test('saved completions survive appended vocabulary questions', () => {
   assert.equal(restored.cursor, lesson.questions.length)
   assert.equal(restored.attempts.length, 3)
 })
+test('a replaced question keeps its past attempt without grading the new prompt', () => {
+  const saved = { [lesson.id]: { cursor: 0, completed: false, attempts: [attempt('apple')] } }
+  const restored = progress.parseProgress(JSON.stringify(saved))[lesson.id]
+  assert.equal(progress.advanceProgress(restored, lesson).cursor, 0)
+  assert.equal(progress.lessonSummary(restored, lesson).reviewed, 1)
+  assert.equal(progress.lessonSummary({ ...restored, attempts: [...restored.attempts, attempt('spoiled')] }, lesson).reviewed, 1)
+})
 test('completion is set only when the final question is advanced', () => {
   let state = { ...progress.emptyProgress(), attempts: lesson.questions.map((question) => attempt(question.id)) }
   for (let index = 0; index < lesson.questions.length - 1; index++) {

@@ -189,11 +189,40 @@
   background: var(--kiln-2);
 }
 
-.nabu-scene__mitt--left { left: 27%; --half-gap: -42%; --half-turn: -15deg; }
-.nabu-scene__mitt--right { right: 27%; --half-gap: 42%; --half-turn: 15deg; }
+.nabu-scene__mitt--left { left: 30%; --half-gap: -36%; --half-turn: -13deg; }
+.nabu-scene__mitt--right { right: 30%; --half-gap: 36%; --half-turn: 13deg; }
 .nabu-scene__tablet--split { animation: nabu-repair-crack var(--scene-time) both; }
 .nabu-scene__tablet--whole { animation: nabu-repair-whole var(--scene-time) both; }
-.nabu-scene--repair .nabu-scene__nabu { animation: nabu-repair-nabu var(--scene-time) both; }
+.nabu-scene--repair .nabu-scene__nabu {
+  top: -16%;
+  animation: nabu-repair-nabu var(--scene-time) both;
+}
+.nabu-scene-overlay .nabu-scene--repair .nabu-scene__tablet {
+  bottom: -4%;
+  left: 36.5%;
+  width: 27%;
+}
+.nabu-scene-overlay .nabu-scene--repair .nabu-scene__mitt {
+  bottom: 18cqw;
+  width: 11%;
+  height: 15%;
+}
+.nabu-scene--repair :is(.nabu-portrait__eyes, .nabu-portrait__mouth) {
+  --repair-rest: 1;
+  --repair-effort: 0;
+  animation: nabu-repair-expression var(--scene-time) steps(1, end) both;
+}
+.nabu-scene__strain {
+  --repair-rest: 0;
+  --repair-effort: 1;
+  opacity: 0;
+  animation: nabu-repair-expression var(--scene-time) steps(1, end) both;
+}
+
+@keyframes nabu-repair-expression {
+  0%, 32%, 68%, 100% { opacity: var(--repair-rest); }
+  14%, 44% { opacity: var(--repair-effort); }
+}
 
 @keyframes nabu-repair-press {
   0% { transform: translateX(var(--half-gap)) rotate(var(--half-turn)); animation-timing-function: ease-in; }
@@ -206,8 +235,8 @@
 
 @keyframes nabu-repair-nabu {
   0%, 38%, 78%, 100% { transform: none; }
-  24% { transform: translateY(9%) scale(1.04, 0.94); }
-  58% { transform: translateY(14%) scale(1.09, 0.86); }
+  24% { transform: translateY(3%) scale(1.04, 0.94); }
+  58% { transform: translateY(4%) scale(1.09, 0.86); }
 }
 
 @keyframes nabu-repair-crack {
@@ -362,9 +391,10 @@
   0%, 100% { transform: none; }
   20% { transform: translate(-7%, -5%) rotate(-9deg) scale(1.05); }
   32% { transform: translate(12%, 10%) rotate(17deg) scale(0.96); }
-  50% { transform: translate(-12%, 16%) rotate(-13deg) scale(0.9); }
-  55% { transform: translate(-16%, 11%) rotate(-7deg) scale(0.91); }
-  59% { transform: translate(-11%, 12%) rotate(-14deg) scale(0.92); }
+  48% { transform: translate(-14%, 15%) rotate(-15deg) scale(0.96, 0.87); }
+  53% { transform: translate(-12%, 9%) rotate(-7deg) scale(0.94); }
+  57% { transform: translate(-16%, 14%) rotate(-14deg) scale(0.96, 0.88); }
+  60% { transform: translate(-13%, 8%) rotate(-10deg) scale(0.96); }
   64% { transform: translate(-14%, 6%) rotate(-15deg); }
   75% { transform: translate(-8%, -7%) rotate(10deg); }
   84% { transform: translate(-8%, -7%) rotate(-10deg); }
@@ -386,6 +416,17 @@
 .nabu-scene--return .nabu-portrait__mouth { animation: nabu-return-mouth var(--scene-time) both; }
 .nabu-scene--return .nabu-portrait__eyes { animation: nabu-return-eyes var(--scene-time) both; }
 .nabu-scene__squint { opacity: 0; animation: nabu-return-squint var(--scene-time) both; }
+.nabu-scene__cough-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nabu-return-cough var(--scene-time) both;
+}
+
+@keyframes nabu-return-cough {
+  0%, 44%, 53%, 61%, 100% { transform: scale(0.7, 0.25); }
+  48% { transform: scale(1.02, 1.1); }
+  57% { transform: scale(0.92, 0.87); }
+}
 
 @keyframes nabu-return-squint {
   0%, 42%, 62%, 100% { opacity: 0; }
