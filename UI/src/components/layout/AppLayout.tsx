@@ -13,8 +13,8 @@ export default function AppLayout({ currentPage, children }: Props) {
   const [menuOpen, setMenuOpen] = useState(false)
   const { largerText, reducedMotion } = useLearnerPreferences()
   const isLearn = currentPage === 'home'
-  const respectsPreferences = isLearn || currentPage === 'lesson' || currentPage === 'profile' || currentPage === 'settings'
-  const preferenceClasses = `${respectsPreferences && largerText ? ' learner-larger-text' : ''}${respectsPreferences && reducedMotion ? ' learner-reduced-motion' : ''}`
+  // Learners' Larger text and Reduce motion settings apply on every page, practice pages included.
+  const preferenceClasses = `${largerText ? ' learner-larger-text' : ''}${reducedMotion ? ' learner-reduced-motion' : ''}`
   const contentPadding = 'px-4 py-8 sm:px-6 md:p-10'
   return (
     <div className={`min-h-dvh bg-background text-foreground md:flex ${isLearn ? 'flex flex-col md:flex-row' : ''}`}>

@@ -53,7 +53,7 @@ export default function HomePage() {
         <WeeklyProgress week={dashboard.week} activity={dashboard.activity} count={dashboard.weekDays} today={dashboard.today} />
         <a href="#/lesson" className="flex flex-col justify-center rounded-xl border bg-primary/10 p-5 hover:bg-primary/15 sm:p-6">
           <strong className="font-heading text-2xl">Explore lessons <span aria-hidden="true">→</span></strong>
-          <span className="mt-2 text-sm text-muted-foreground">Browse the full learning path.</span>
+          <span className="mt-2 text-sm">Browse the full learning path.</span>
         </a>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Question } from '../../data/lessons'
 import { canContinueQuestion, handwritingPassScore } from '../../data/lesson_progress'
 import type { Attempt } from '../../data/lesson_progress'
@@ -42,6 +42,11 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
   const [attempt, setAttempt] = useState<Attempt | null>(previous ?? null)
   const [busy, setBusy] = useState(false)
   const [failPlay, setFailPlay] = useState<number | null>(null)
+  // After "Check answer" that button disappears; focus moves to what comes next instead of
+  // falling back to the top of the page.
+  const justChecked = useRef(false)
+  const continueButton = useRef<HTMLButtonElement>(null)
+  const tryAgainButton = useRef<HTMLButtonElement>(null)
   const knowledgeQuestion = question.kind === 'choice' || question.kind === 'sentence' || question.kind === 'text'
   const checked = knowledgeQuestion && attempt !== null && !attempt.skipped
   const ready = canContinueQuestion(question, attempt)
@@ -51,12 +56,21 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     onBusyChange(value)
   }, [onBusyChange])
 
+  // Runs once the result is on screen: Continue if the answer passed, otherwise Try again.
+  useEffect(() => {
+    if (!justChecked.current) return
+    justChecked.current = false
+    const next = continueButton.current && !continueButton.current.disabled ? continueButton.current : tryAgainButton.current
+    next?.focus()
+  }, [attempt])
+
   function makeAttempt(answerIds: string[], answer: string, correct: boolean | null, skipped = false): Attempt {
     return { questionId: question.id, answerIds, answer, correct, skipped, createdAt: new Date().toISOString() }
   }
 
   function checkAnswer() {
     if (checked) return
+    justChecked.current = true
     let next: Attempt
     if (question.kind === 'text') {
       const answer = written.toLowerCase().replace(/[‘’]/g, "'").replace(/[.,!?]/g, ' ').trim().replace(/\s+/g, ' ')
@@ -174,9 +188,9 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
             {!ready && !showFeedback && <p className="text-xs text-muted-foreground">{continueHint}</p>}
           </div>
         ) : !ready && (checked
-          ? <button type="button" onClick={() => { setAttempt(null); setSelected([]) }} className={secondary}>Try again</button>
+          ? <button ref={tryAgainButton} type="button" onClick={() => { setAttempt(null); setSelected([]) }} className={secondary}>Try again</button>
           : <button type="button" onClick={checkAnswer} disabled={question.kind === 'text' ? !written.trim() : selected.length === 0 || (question.kind === 'sentence' && selected.length !== question.tokens.length)} className={primary}>Check answer</button>)}
-        <button type="button" disabled={busy || !ready} onClick={onAdvance} className={`ml-auto ${primary}`}>Continue →</button>
+        <button ref={continueButton} type="button" disabled={busy || !ready} onClick={onAdvance} className={`ml-auto ${primary}`}>Continue →</button>
       </footer>
     </div>
   )

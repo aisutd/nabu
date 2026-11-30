@@ -137,7 +137,8 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
       {/* Phones: a compact Continue above the map; wide screens use the side column instead. */}
       {!query && (next ? (
         <section aria-label="Your next lesson" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-card lg:hidden">
-          <p className="min-w-0 flex-1"><span className="block text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{refreshing ? 'Refresh to mend the tablet' : nextCursor ? 'Continue' : 'Next lesson'}</span><span className="block font-heading text-lg leading-tight font-semibold">{next.title}</span></p>
+          {/* The title gets its own line on phones; beside two buttons it was squeezed to a letter or two per line. */}
+          <p className="min-w-0 basis-full sm:basis-auto sm:flex-1"><span className="block text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{refreshing ? 'Refresh to mend the tablet' : nextCursor ? 'Continue' : 'Next lesson'}</span><span className="block font-heading text-lg leading-tight font-semibold">{next.title}</span></p>
           <a href={lessonHref(next.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">{refreshing ? 'Refresh' : nextCursor ? 'Resume' : 'Start'}</a>
           {jumpButton}
         </section>
