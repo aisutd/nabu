@@ -13,6 +13,7 @@ export default function NabuAnswerAnimation({ correct, recovered, onDone }: Prop
       if (event.target === event.currentTarget) onDone()
     }}>
       <div className="nabu-cheer__scene">
+        <span className="nabu-cheer__ring" />
         <NabuPortrait className="nabu-cheer__portrait relative size-full" expression={
           <svg className="absolute inset-0 size-full" viewBox="0 0 1000 1000">
             {recovered && <NabuDazedFace className="nabu-cheer__dazed" />}
