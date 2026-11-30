@@ -3,6 +3,8 @@ import type { Lesson } from '../../data/lessons'
 import { lessons } from '../../data/lessons'
 import { lessonSummary } from '../../data/lesson_progress'
 import type { LessonProgress } from '../../data/lesson_progress'
+import { rankPrerequisite } from '../../data/lesson_map'
+import type { RankBand } from '../../data/lesson_map'
 import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } from '../../data/clay'
 import { isMended, localDay, readTimeAway } from '../../data/time_away'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
@@ -46,9 +48,10 @@ function clayDuration() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-clay')) || 1000
 }
 
-export default function LessonSummary({ lesson, progress, completion, onRestart }: { lesson: Lesson; progress: LessonProgress; completion: Completion | null; onRestart: () => void }) {
+export default function LessonSummary({ lesson, progress, completion, unfinished, onRestart }: { lesson: Lesson; progress: LessonProgress; completion: Completion | null; unfinished?: RankBand; onRestart: () => void }) {
   const summary = lessonSummary(progress, lesson)
-  const next = lessons.slice(lessons.findIndex((item) => item.id === lesson.id) + 1).find((item) => item.status === 'ready')
+  const next = lessons.slice(lessons.findIndex((item) => item.id === lesson.id) + 1)
+    .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished))
   const [reward] = useState(() => claimClay(lesson.id))
   const balls = useRef<HTMLSpanElement>(null)
   const { reducedMotion } = useLearnerPreferences()
@@ -59,14 +62,14 @@ export default function LessonSummary({ lesson, progress, completion, onRestart 
     // The claim is used up now, so coming back to this summary later doesn't pay again.
     claimsThisVisit.delete(lesson.id)
     if (!reward.earned || !reward.saved) return
-    const counter = visibleClayCounter()
+    const counterBall = visibleClayCounter()?.querySelector('svg')
     const still = reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (still || !counter || !balls.current) { announceClayChange(); return }
-    const target = counter.getBoundingClientRect()
+    if (still || !counterBall || !balls.current) { announceClayChange(); return }
+    const target = counterBall.getBoundingClientRect()
     const duration = clayDuration()
     const flights = [...balls.current.children].map((ball, index) => {
       const start = ball.getBoundingClientRect()
-      const dx = target.left + 16 - (start.left + start.width / 2)
+      const dx = target.left + target.width / 2 - (start.left + start.width / 2)
       const dy = target.top + target.height / 2 - (start.top + start.height / 2)
       const spread = ballSpread[index]
       // Up, down onto the card with one small bounce, then a roll (a full turn) to the counter.
@@ -76,7 +79,9 @@ export default function LessonSummary({ lesson, progress, completion, onRestart 
         { transform: `translate(${spread * 1.3}px, 0) scale(1) rotate(0deg)`, opacity: 1, offset: 0.45 },
         { transform: `translate(${spread * 1.4}px, -14px) scale(1) rotate(0deg)`, opacity: 1, offset: 0.55 },
         { transform: `translate(${spread * 1.5}px, 0) scale(1) rotate(0deg)`, opacity: 1, offset: 0.62 },
-        { transform: `translate(${dx}px, ${dy}px) scale(0.6) rotate(360deg)`, opacity: 0.9 },
+        { transform: `translate(${dx * 0.63}px, ${dy * 0.63 - 34}px) scale(0.87) rotate(220deg)`, opacity: 1, offset: 0.79 },
+        { transform: `translate(${dx}px, ${dy}px) scale(0.7) rotate(355deg)`, opacity: 0.95, offset: 0.94 },
+        { transform: `translate(${dx}px, ${dy}px) scale(0.48) rotate(360deg)`, opacity: 0 },
       ], { duration, delay: index * 90, easing: 'ease-in-out', fill: 'forwards' })
     })
     // A cancelled flight rejects; the counter also refreshes on page change, so leaving mid-flight is fine.

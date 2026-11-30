@@ -1,5 +1,6 @@
 import type { TabletMood } from '../../data/time_away'
 import ClayTablet from './ClayTablet'
+import NabuDazedFace from './NabuDazedFace'
 import NabuPortrait from './NabuPortrait'
 import './nabu_milestone_scene.css'
 
@@ -21,11 +22,17 @@ export default function NabuMilestoneScene(props: Props) {
           <ellipse cx="550" cy="654" rx="33" ry="23" fill="var(--kiln-6)" />
         </svg>
       )} />
+      {kind === 'return' && (
+        <svg className="nabu-scene__nabu nabu-scene__dust-face absolute" viewBox="0 0 1000 1000">
+          <NabuDazedFace className="nabu-scene__squint" />
+        </svg>
+      )}
       {kind === 'stamp' && (
         <>
           <span className="nabu-scene__clay" />
           <span className="nabu-scene__stamp" />
           <span className="nabu-scene__imprint">✓</span>
+          <span className="nabu-scene__impact" />
           <ClayDust />
         </>
       )}
@@ -38,10 +45,17 @@ export default function NabuMilestoneScene(props: Props) {
           <ClayTablet mood="rehydrated" className="nabu-scene__tablet nabu-scene__tablet--whole" />
           <span className="nabu-scene__mitt nabu-scene__mitt--left" />
           <span className="nabu-scene__mitt nabu-scene__mitt--right" />
+          <span className="nabu-scene__impact" />
           <ClayDust />
         </>
       )}
-      {kind === 'rank' && <span className="nabu-scene__banner">{props.rank}</span>}
+      {kind === 'rank' && (
+        <>
+          <span className="nabu-scene__banner">{props.rank}</span>
+          <span className="nabu-scene__grip" />
+          <span className="nabu-scene__impact" />
+        </>
+      )}
       {kind === 'return' && (
         <>
           <ClayTablet mood={props.mood} className="nabu-scene__tablet" />

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Lesson } from '../../data/lessons'
 import { emptyProgress } from '../../data/lesson_progress'
 import type { LessonProgress } from '../../data/lesson_progress'
-import { climbPosition } from '../../data/lesson_map'
+import { firstUnfinishedRank } from '../../data/lesson_map'
 import { readLedger } from '../../data/clay'
 import { isMended, readTimeAway } from '../../data/time_away'
 import type { LessonProgressStore } from '../../hooks/use_lesson_progress'
@@ -15,21 +15,21 @@ export default function LessonRunner({ lesson, store }: { lesson: Lesson; store:
   const [busy, setBusy] = useState(false)
   const [completion, setCompletion] = useState<Completion | null>(null)
   const progress = store.progress[lesson.id] ?? emptyProgress()
+  const claimed = readLedger().claimed
+  const unfinished = firstUnfinishedRank(store.progress, claimed)
 
   function afterAdvance(run: LessonProgress) {
     if (run.completed && !progress.completed) {
       const refresh = readTimeAway().refresh.find((entry) => entry.lessonId === lesson.id)
       const repaired = !!refresh && isMended(refresh, run)
-      const before = climbPosition(store.progress)
-      const after = climbPosition({ ...store.progress, [lesson.id]: run })
-      const firstFinish = !readLedger().claimed[lesson.id]
-      const rank = firstFinish && !after.allDone && after.band.number > before.band.number ? after.band.name : undefined
+      const after = firstUnfinishedRank({ ...store.progress, [lesson.id]: run }, claimed)
+      const rank = unfinished && after && after.number > unfinished.number ? after.name : undefined
       setCompletion({ repaired, rank })
     }
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
 
-  if (progress.completed) return <LessonSummary lesson={lesson} progress={progress} completion={completion} onRestart={() => {
+  if (progress.completed) return <LessonSummary lesson={lesson} progress={progress} completion={completion} unfinished={unfinished} onRestart={() => {
     setCompletion(null)
     store.restart(lesson)
   }} />

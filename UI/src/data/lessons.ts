@@ -16,6 +16,7 @@ export type Lesson = {
   duration: string
   status: 'ready' | 'coming-soon'
   questions: Question[]
+  previousQuestionCount?: number
   preview?: string
 }
 
@@ -143,7 +144,7 @@ const introductions: Lesson[] = [
   },
 ]
 
-function choose(id: string, prompt: string, choices: [string, string, string], correct: 0 | 1 | 2, explanation: string): Question {
+function choose(id: string, prompt: string, choices: [string, string, string], correct: 0 | 1 | 2, explanation: string): Extract<Question, { kind: 'choice' }> {
   return {
     id, kind: 'choice', prompt, explanation, answer: String(correct),
     options: choices.map((text, index) => ({ id: String(index), text })),
@@ -357,6 +358,85 @@ const cafe = sequence([
   ]),
 ])
 
+const vocabularyQuestions: Record<string, Question[]> = {
+  'meet-the-words': [
+    { ...choose('leaf', 'What is the small green part near the stem of the apple called?', ['A seed', 'A leaf', 'A branch'], 1, 'A leaf is the flat green part of a plant.'), picture: 'apple' },
+    { ...choose('calendar-object', 'What is this used to keep track of dates?', ['A notebook', 'A ticket', 'A calendar'], 2, 'A calendar shows dates, days, and months.'), picture: 'calendar' },
+  ],
+  'find-the-meaning': [
+    { ...choose('ripe', 'What does “ripe” mean here?', ['Ready to eat', 'Too cold to eat', 'Just planted'], 0, 'Ripe fruit has grown enough to eat.'), context: 'This pear is ripe, so we can eat it now.' },
+    { ...choose('empty', 'What does “empty” tell us about the basket?', ['It is very heavy', 'There is nothing inside', 'It belongs to Ana'], 1, 'An empty container has nothing inside it.'), context: 'Ana took the last apple. Now the basket is empty.' },
+  ],
+  'build-a-sentence': [
+    arrange('ripe-pear', 'Say that the pear is ready to eat. Start with “The”.', ['ripe.', 'pear', 'The', 'is'], [2, 1, 3, 0]),
+    arrange('empty-basket', 'Say that there is nothing in the basket. Start with “The”.', ['is', 'empty.', 'The', 'basket'], [2, 3, 0, 1]),
+  ],
+  'greet-someone': [
+    choose('afternoon', 'You arrive at 2 p.m. What greeting fits?', ['Good morning!', 'Good afternoon!', 'Good night!'], 1, 'Use “Good afternoon” when greeting someone after noon.'),
+    choose('welcome', 'A visitor arrives at your school. What can you say to make them feel invited?', ['Welcome!', 'See you tomorrow!', 'Good night!'], 0, '“Welcome” is a friendly way to greet someone who has arrived.'),
+  ],
+  'say-your-name': [
+    arrange('last-name', 'Tell someone that Lee is your last name.', ['Lee.', 'last name', 'My', 'is'], [2, 1, 3, 0]),
+    choose('nickname', 'Your name is Elizabeth, but your friends call you Liz. What is Liz?', ['Your last name', 'Your address', 'Your nickname'], 2, 'A nickname is another name people use for you.'),
+  ],
+  'ask-someones-name': [
+    arrange('spell-name', 'Ask someone to spell their name.', ['spell', 'you', 'your name?', 'Could'], [3, 1, 0, 2]),
+    choose('introduce-friend', 'You want your classmate to meet your friend Nora. What can you say?', ['Are you Nora?', 'This is my friend Nora.', 'My name is Nora.'], 1, '“This is my friend Nora” introduces Nora to someone else.'),
+  ],
+  'first-introduction': [
+    write('friendly-greeting', 'Greet your classmate in the afternoon.', ['Good afternoon'], '“Good afternoon” fits this time of day.', 'Use “good” and the name of the part of the day after noon.'),
+    write('meet-you-too', 'Your classmate says, “Nice to meet you.” Write a friendly reply that includes “too”.', ['Nice to meet you too', 'Glad to meet you too', "It's nice to meet you too", "I'm glad to meet you too"], '“Nice to meet you, too” returns the greeting.', 'Repeat the greeting and add “too” at the end.'),
+  ],
+  'identify-objects': [
+    choose('umbrella', 'What can you open to stay dry in the rain?', ['A blanket', 'A notebook', 'An umbrella'], 2, 'An umbrella keeps rain off you.'),
+    choose('scissors', 'What can you use to cut paper?', ['A ruler', 'Scissors', 'A stapler'], 1, 'Scissors cut paper and other thin materials.'),
+  ],
+  'ask-politely': [
+    arrange('umbrella', 'Ask to borrow an umbrella.', ['an umbrella?', 'borrow', 'Could', 'I'], [2, 3, 1, 0]),
+    arrange('notebook', 'Ask for a notebook and end with “please”.', ['a notebook,', 'please?', 'have', 'May', 'I'], [3, 4, 2, 0, 1]),
+  ],
+  'choose-which-one': [
+    choose('size', 'There are small and large notebooks. You want a large notebook. Which reply fits?', ['The large one, please.', 'The small one, please.', 'Neither, thanks.'], 0, '“The large one” identifies the notebook by its size.'),
+    choose('material', 'There are paper bags and cloth bags. You want a bag you can wash. Which reply fits?', ['The paper one, please.', 'The cloth one, please.', 'A smaller paper bag, please.'], 1, 'A cloth bag is made of fabric and can usually be washed.'),
+  ],
+  'read-the-clock': [
+    choose('quarter-past', 'Your class starts at 10:15. Which phrase means 10:15?', ['Quarter to ten', 'Half past ten', 'Quarter past ten'], 2, 'A quarter hour is 15 minutes, so quarter past ten means 10:15.'),
+    choose('noon', 'The library closes for lunch at noon. What time is that?', ['12:00 p.m.', '12:00 a.m.', '6:00 p.m.'], 0, 'Noon is midday, or 12:00 p.m.'),
+  ],
+  'describe-a-routine': [
+    arrange('pack', 'Say that you pack your lunch at night.', ['lunch', 'at night.', 'I', 'pack', 'my'], [2, 3, 4, 0, 1]),
+    arrange('walk', 'Say that you walk to school in the morning.', ['walk', 'in the morning.', 'to school', 'I'], [3, 0, 2, 1]),
+  ],
+  'order-your-day': [
+    choose('until', '“I work until five.” What happens at five?', ['I start working', 'I stop working', 'I take a lunch break'], 1, '“Until five” tells you when the work ends.'),
+    choose('during', '“I read during my lunch break.” When do I read?', ['Before the break', 'After the break', 'While I’m on the break'], 2, '“During” places the reading inside the lunch break.'),
+  ],
+  'read-street-directions': [
+    choose('across', 'The pharmacy is across from the park. Where should you look?', ['Inside the park', 'On the opposite side of the street', 'At the back of the park'], 1, '“Across from” means on the opposite side.'),
+    choose('corner', 'Someone says, “Wait on the corner.” Where should you wait?', ['Where two streets meet', 'In the middle of the block', 'Inside the nearest shop'], 0, 'A street corner is where two streets meet.'),
+  ],
+  'ask-for-directions': [
+    arrange('pharmacy', 'Ask where the nearest pharmacy is.', ['nearest', 'is', 'pharmacy?', 'Where', 'the'], [3, 1, 4, 0, 2]),
+    arrange('crossing', 'Ask where you can cross the street.', ['the street?', 'I', 'Where', 'cross', 'can'], [2, 4, 1, 3, 0]),
+  ],
+  'follow-two-steps': [
+    choose('bridge', '“Cross the bridge, then turn right.” Where are you when you turn?', ['Before the bridge', 'On the other side of the bridge', 'In the middle of the bridge'], 1, 'Finish crossing the bridge before you turn right.'),
+    choose('entrance', '“Go past the front door and use the side entrance.” Which door do you use?', ['The front door', 'The first door you see', 'The door on the side of the building'], 2, 'An entrance is a way into a place. The side entrance is on the side of the building.'),
+  ],
+  'read-a-menu': [
+    choose('ingredients', 'The menu lists tomato, cucumber, and lettuce under “Ingredients”. What does that tell you?', ['What the salad is made from', 'What the salad costs', 'How large the salad is'], 0, 'Ingredients are the foods used to make a dish.'),
+    choose('sold-out', 'The menu says the muffins are sold out. What does that mean?', ['The muffins are cheaper today', 'There are no muffins left to buy', 'The muffins come with a drink'], 1, '“Sold out” means every item available for sale has been bought.'),
+  ],
+  'build-an-order': [
+    arrange('lemonade', 'Order a glass of lemonade politely.', ['like', 'please.', 'a glass of', 'I’d', 'lemonade,'], [3, 0, 2, 4, 1]),
+    arrange('sandwich', 'Ask for a sandwich without onions.', ['a sandwich', 'Could', 'without onions?', 'I', 'have'], [1, 3, 4, 0, 2]),
+  ],
+  'answer-the-server': [
+    choose('receipt', 'The server asks, “Would you like a receipt?” You want a record of what you paid. What do you say?', ['Water, please.', 'No, that’s all.', 'Yes, a receipt, please.'], 2, 'A receipt lists what you bought and how much you paid.'),
+    choose('refill', 'The server offers a refill of your lemonade. What are they offering?', ['More lemonade in your glass', 'A different drink', 'A new menu'], 0, 'A refill puts more of the same drink in your glass.'),
+  ],
+}
+
 export const lessonUnits = [
   { title: 'Foundations', goal: 'Recognize, build, and practice your first words.', lessons: foundationsWithReview },
   { title: 'Introduce yourself', goal: 'Greet someone, give your name, and ask for theirs.', lessons: introduceYourself },
@@ -364,6 +444,12 @@ export const lessonUnits = [
   { title: 'Talk about your day', goal: 'Tell the time and put everyday activities in order.', lessons: routines },
   { title: 'Find your way', goal: 'Ask for directions and follow a short route.', lessons: directions },
   { title: 'Order at a café', goal: 'Read a menu, order politely, and answer the server.', lessons: cafe },
-]
+].map((unit) => ({
+  ...unit,
+  lessons: unit.lessons.map((lesson) => {
+    const extra = vocabularyQuestions[lesson.id]
+    return extra ? { ...lesson, previousQuestionCount: lesson.questions.length, questions: [...lesson.questions, ...extra] } : lesson
+  }),
+}))
 
 export const lessons = lessonUnits.flatMap((unit) => unit.lessons)

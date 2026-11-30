@@ -151,7 +151,7 @@
   h1, h2, h3, h4 { @apply font-heading; }
 }
 
-/* Equal-width copies make the greeting loop seamless; interaction never pauses it. */
+/* Equal-width copies make the greeting loop seamless. */
 @keyframes greeting-scroll {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
@@ -161,8 +161,33 @@
   animation: greeting-scroll 45s linear infinite;
 }
 
+.greeting-window {
+  mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
+}
+
+.greeting-group { padding-block: 0.75rem; }
+
+.greeting-card {
+  --greeting-accent: var(--path-2);
+  border-top-color: var(--greeting-accent);
+  animation: greeting-card-lift 4s ease-in-out infinite;
+}
+
+.greeting-card:nth-child(3n + 2) { --greeting-accent: var(--path-4); animation-delay: -1.4s; }
+.greeting-card:nth-child(3n) { --greeting-accent: var(--path-6); animation-delay: -2.7s; }
+
+@keyframes greeting-card-lift {
+  0%, 100% { transform: translateY(2px) rotate(-1deg); }
+  50% { transform: translateY(-5px) rotate(1deg); }
+}
+
+.greeting-strip[data-paused="true"] :is(.greeting-track, .greeting-card) { animation-play-state: paused; }
+
 @media (prefers-reduced-motion: reduce) {
   .greeting-track { animation: none; width: 100%; }
+  .greeting-card { animation: none; }
+  .greeting-window { mask-image: none; }
+  .greeting-toggle { display: none; }
   .greeting-group { flex-wrap: wrap; justify-content: center; width: 100%; padding: 0 1rem; }
   .greeting-group[aria-hidden="true"] { display: none; }
 }
@@ -254,8 +279,9 @@
 
 @keyframes nabu-cheer-check {
   0%, 55% { opacity: 0; transform: scale(0.5); }
-  65% { opacity: 1; transform: scale(1.15); }
-  75%, 100% { opacity: 1; transform: none; }
+  65% { opacity: 1; transform: scale(1.2) rotate(-8deg); }
+  72% { opacity: 1; transform: scale(0.94) rotate(3deg); }
+  80%, 100% { opacity: 1; transform: none; }
 }
 
 @keyframes nabu-cheer-star {
@@ -265,6 +291,29 @@
 }
 
 .nabu-cheer--recovery { --cheer-duration: 2.15s; }
+.nabu-cheer__ring {
+  position: absolute;
+  left: 28%;
+  bottom: 4%;
+  width: 44%;
+  aspect-ratio: 4 / 1;
+  border: 2px solid var(--success);
+  border-radius: 50%;
+  animation: nabu-cheer-ring var(--cheer-duration) ease-out both;
+}
+
+.nabu-cheer--recovery .nabu-cheer__ring {
+  inset: 4% 6% auto auto;
+  width: 24%;
+  aspect-ratio: 1;
+  border-color: var(--kiln-4);
+}
+
+@keyframes nabu-cheer-ring {
+  0%, 54% { transform: scale(0.3); opacity: 0; }
+  57% { opacity: 0.85; }
+  77%, 100% { transform: scale(1.6); opacity: 0; }
+}
 .nabu-cheer--recovery .nabu-cheer__scene { width: min(56vmin, 360px); }
 .nabu-cheer--recovery .nabu-cheer__portrait { animation-name: nabu-recovery-nabu; }
 .nabu-cheer--recovery .nabu-portrait__eyes,
@@ -296,7 +345,7 @@
 @keyframes nabu-recovery-nabu {
   0%, 100% { transform: none; }
   15% { transform: rotate(-8deg); }
-  29% { transform: translateX(8%) rotate(12deg); }
+  29% { transform: translateX(12%) rotate(16deg) scale(1.04, 0.94); }
   39% { transform: translateX(-6%) rotate(-7deg); }
   55% { transform: translate(7%, 1%) rotate(8deg); }
   68% { transform: translateY(-11%) rotate(-5deg); }
@@ -340,6 +389,7 @@
   39% { transform: translate(5%, 70%) rotate(270deg) scale(0.65); }
   48% { transform: translate(-71%, -20%) rotate(320deg) scale(0.72); }
   56% { transform: translate(177%, 54%) rotate(360deg) scale(0.78); }
+  61% { transform: translate(177%, 54%) rotate(360deg) scale(1.02, 0.78); }
   71%, 100% { transform: translate(154%, -28%) rotate(375deg) scale(1.15); }
 }
 
@@ -350,7 +400,7 @@
   .nabu-cheer__portrait .nabu-portrait__mouth, .nabu-cheer__grin,
   .nabu-cheer--recovery .nabu-cheer__portrait, .nabu-cheer--recovery .nabu-portrait__eyes,
   .nabu-cheer--recovery .nabu-portrait__mouth, .nabu-cheer--recovery .nabu-cheer__grin { animation: none; }
-  .nabu-cheer__star, .nabu-cheer__trophy, .nabu-cheer__swat, .nabu-cheer__dazed { display: none; }
+  .nabu-cheer__star, .nabu-cheer__trophy, .nabu-cheer__swat, .nabu-cheer__dazed, .nabu-cheer__ring { display: none; }
 }
 
 .nabu-fail {
@@ -477,10 +527,14 @@
   0%   { opacity: 0; transform: translateY(-6vh) scale(0.15) rotate(-25deg); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
   3%   { opacity: 1; }
   7.6% { transform: translateY(0) scale(1.6) rotate(0deg); }
+  17%  { transform: translateY(1vh) scale(1.6) rotate(-2deg); }
   26%  { transform: translateY(5vh) scale(1.6) rotate(2deg); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.5); }
+  34%  { transform: translateY(10vh) scale(1.34) rotate(9deg); animation-timing-function: ease-in; }
   43.5% { transform: translateY(24vh) scale(0.85) rotate(14deg); animation-timing-function: ease-out; }
   47.8% { transform: translateY(17vh) scale(0.85) rotate(9deg); animation-timing-function: ease-in; }
-  52%  { transform: translateY(24vh) scale(0.85) rotate(12deg); }
+  52%  { transform: translateY(24vh) scale(0.85) rotate(12deg); animation-timing-function: ease-out; }
+  56%  { transform: translateY(22.6vh) scale(0.85) rotate(10deg); }
+  60%  { transform: translateY(24vh) scale(0.85) rotate(12deg); }
   91%  { opacity: 1; transform: translateY(24vh) scale(0.85) rotate(12deg); }
   100% { opacity: 0; transform: translateY(26vh) scale(0.8) rotate(12deg); }
 }
@@ -594,6 +648,9 @@
 }
 
 .learner-reduced-motion .greeting-track { animation: none !important; width: 100%; }
+.learner-reduced-motion .greeting-card { animation: none !important; }
+.learner-reduced-motion .greeting-window { mask-image: none; }
+.learner-reduced-motion .greeting-toggle { display: none; }
 .learner-reduced-motion .greeting-group { flex-wrap: wrap; justify-content: center; width: 100%; padding: 0 1rem; }
 .learner-reduced-motion .greeting-group[aria-hidden="true"] { display: none; }
 
@@ -643,13 +700,24 @@
 @keyframes profile-nabu-peek {
   0%, 12%, 92%, 100% { transform: translateX(65%) rotate(-40deg); opacity: 0; }
   22%, 82% { opacity: 1; }
-  32%, 72% { transform: translateX(0) rotate(-40deg); }
+  29% { transform: translateX(-1.5%) rotate(-44deg); }
+  35%, 72% { transform: translateX(0) rotate(-40deg); }
+  77% { transform: translateX(-1.5%) rotate(-43deg); }
 }
 
 @keyframes profile-nabu-wave {
   0%, 34%, 70%, 100% { transform: rotate(0); }
-  40%, 54% { transform: rotate(-9deg); }
-  47%, 61% { transform: rotate(8deg); }
+  40% { transform: rotate(-10deg); }
+  47% { transform: rotate(9deg); }
+  54% { transform: rotate(-7deg); }
+  61% { transform: rotate(5deg); }
+}
+
+.profile-nabu-lids { opacity: 0; }
+
+@keyframes profile-nabu-blink {
+  0%, 32%, 37%, 68%, 73%, 100% { opacity: var(--eye-open); }
+  33%, 36%, 69%, 72% { opacity: var(--eye-closed); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -665,27 +733,41 @@
     transform-origin: 56% 70%;
     animation: profile-nabu-wave var(--profile-greeting-time) ease-in-out both;
   }
+  .profile-nabu-wave .nabu-portrait__eyes,
+  .profile-nabu-lids { animation: profile-nabu-blink var(--profile-greeting-time) steps(1, end) both; }
+  .profile-nabu-wave .nabu-portrait__eyes { --eye-open: 1; --eye-closed: 0; }
+  .profile-nabu-lids { --eye-open: 0; --eye-closed: 1; }
 }
 
 .learner-reduced-motion .profile-nabu-rail { display: none; }
 
-/* Rank banner on the climb: the new rank slides in from above and pushes the old one out below. */
+/* Reverse the roll when the learner moves back down the climb. */
+[data-rank-direction] { --rank-slide: -1; }
+[data-rank-direction="down"] { --rank-slide: 1; }
+
 @keyframes rank-banner-in {
-  from { transform: translateY(-110%); }
-  to { transform: translateY(0); }
+  0% { transform: translateY(calc(var(--rank-slide) * 108%)) scale(0.97); opacity: 0; }
+  72% { transform: translateY(calc(var(--rank-slide) * -6%)) scale(1); opacity: 1; }
+  100% { transform: none; opacity: 1; }
 }
 
 @keyframes rank-banner-out {
-  from { transform: translateY(0); opacity: 1; }
-  to { transform: translateY(110%); opacity: 0; }
+  from { transform: none; opacity: 1; }
+  to { transform: translateY(calc(var(--rank-slide) * -105%)) scale(0.96); opacity: 0; }
+}
+
+@keyframes rank-banner-meter-in {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
 }
 
 .rank-banner-enter { animation: rank-banner-in var(--motion-banner) cubic-bezier(.2, .8, .2, 1); }
 .rank-banner-leave { animation: rank-banner-out var(--motion-banner) cubic-bezier(.2, .8, .2, 1) forwards; }
+.rank-banner-enter .rank-banner-meter { animation: rank-banner-meter-in var(--motion-banner) ease-out both; }
 
 /* Reduced motion: the banner swaps instead of sliding. (The app switch is covered by .learner-reduced-motion.) */
 @media (prefers-reduced-motion: reduce) {
-  .rank-banner-enter, .rank-banner-leave { animation: none; }
+  .rank-banner-enter, .rank-banner-leave, .rank-banner-enter .rank-banner-meter { animation: none; }
   .rank-banner-leave { display: none; }
 }
 

@@ -35,9 +35,10 @@ export function parseProgress(raw: string | null): ProgressMap {
     for (const lesson of lessons.filter((item) => item.status === 'ready')) {
       const item = (value as Record<string, unknown>)[lesson.id] as LessonProgress | undefined
       if (!item || !Number.isInteger(item.cursor) || item.cursor < 0 || item.cursor > lesson.questions.length || typeof item.completed !== 'boolean' || !Array.isArray(item.attempts)) continue
-      if (item.completed !== (item.cursor === lesson.questions.length)) continue
+      const finishedBeforeExpansion = item.completed && item.cursor === lesson.previousQuestionCount
+      if (!finishedBeforeExpansion && item.completed !== (item.cursor === lesson.questions.length)) continue
       const attempts = item.attempts.filter((attempt) => attempt && lesson.questions.some((question) => question.id === attempt.questionId) && Array.isArray(attempt.answerIds) && attempt.answerIds.every((id) => typeof id === 'string') && typeof attempt.answer === 'string' && (attempt.correct === null || typeof attempt.correct === 'boolean') && typeof attempt.skipped === 'boolean' && typeof attempt.createdAt === 'string')
-      output[lesson.id] = { cursor: item.cursor, completed: item.completed, attempts }
+      output[lesson.id] = { cursor: finishedBeforeExpansion ? lesson.questions.length : item.cursor, completed: item.completed, attempts }
     }
     return output
   } catch { return {} }

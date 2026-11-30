@@ -1,5 +1,7 @@
 import { lessons } from './lessons'
 import type { ProgressMap } from './lesson_progress'
+import { readLedger } from './clay'
+import { firstUnfinishedRank, rankPrerequisite } from './lesson_map'
 import { dayKey, practiceStreak, readPracticeHistory } from './pronunciation_progress'
 
 export const availableLessons = lessons.filter((lesson) => lesson.status === 'ready')
@@ -15,8 +17,10 @@ export function learningDashboard(progress: ProgressMap, today = new Date()) {
     Object.entries(recordedWords).map(([day, words]) => [day, Math.max(words.length, 1)]),
   )
   const completed = availableLessons.filter(({ id }) => progress[id]?.completed)
-  const next = availableLessons.find(({ id }) => progress[id] && !progress[id].completed)
-    ?? availableLessons.find(({ id }) => !progress[id]?.completed)
+  const unfinished = firstUnfinishedRank(progress, readLedger().claimed)
+  const unlocked = availableLessons.filter(({ id }) => !rankPrerequisite(id, unfinished))
+  const next = unlocked.find(({ id }) => progress[id] && !progress[id].completed)
+    ?? unlocked.find(({ id }) => !progress[id]?.completed)
   const weekStart = new Date(today)
   weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7)
   const week = Array.from({ length: 7 }, (_, index) => {

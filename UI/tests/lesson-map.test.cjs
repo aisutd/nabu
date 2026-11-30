@@ -43,6 +43,26 @@ test('rank lookup handles known and unknown lesson IDs', () => {
   assert.equal(map.rankForLesson('no-such-lesson'), undefined)
 })
 
+test('ranks unlock in order only after the earlier ranks are complete', () => {
+  const [first, second, third] = map.englishRanksV1
+  const progress = Object.fromEntries(first.lessonIds.slice(1).map((id) => [id, { completed: true }]))
+  progress[second.lessonIds[0]] = { completed: true }
+  let unfinished = map.firstUnfinishedRank(progress, {})
+  assert.equal(map.rankPrerequisite(first.lessonIds[0], unfinished), undefined)
+  assert.equal(map.rankPrerequisite(second.lessonIds[0], unfinished)?.name, first.name)
+  assert.equal(map.rankPrerequisite(third.lessonIds[0], unfinished)?.name, second.name)
+
+  progress[first.lessonIds[0]] = { completed: true }
+  unfinished = map.firstUnfinishedRank(progress, {})
+  assert.equal(map.rankPrerequisite(second.lessonIds[0], unfinished), undefined)
+  assert.equal(map.rankPrerequisite(third.lessonIds[0], unfinished)?.name, second.name)
+
+  // Restarting a finished lesson clears its run, but the first-completion claim remains.
+  progress[first.lessonIds[0]] = { completed: false }
+  unfinished = map.firstUnfinishedRank(progress, { [first.lessonIds[0]]: '2026-11-30' })
+  assert.equal(map.rankPrerequisite(second.lessonIds[0], unfinished), undefined)
+})
+
 test('band completion counts only completed lessons in that band', () => {
   const [first] = map.buildLessonMap()
   const progress = {
