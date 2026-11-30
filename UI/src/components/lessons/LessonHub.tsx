@@ -5,6 +5,7 @@ import type { ProgressMap } from '../../data/lesson_progress'
 import { learningDashboard, lessonHref } from '../../data/learner_dashboard'
 import { lessonTileId, searchLessons } from '../../data/lesson_map'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
+import useTimeAway from '../../hooks/use_time_away'
 import ContinueLesson from '../learner/ContinueLesson'
 import LessonMap from './LessonMap'
 import LessonSearchResults from './LessonSearchResults'
@@ -74,7 +75,12 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
   const [rankSound, setRankSound] = useState(readRankSound)
   const searchBox = useRef<HTMLInputElement>(null)
   const { reducedMotion } = useLearnerPreferences()
-  const { completedThisWeek, next } = learningDashboard(progress)
+  const { completedThisWeek } = learningDashboard(progress)
+  // Lessons to refresh after time away come before the usual next lesson.
+  const { next, refreshLessons } = useTimeAway(progress)
+  const refreshing = next !== undefined && refreshLessons.some((lesson) => lesson.id === next.id)
+  // A finished lesson being refreshed starts over, so it shouldn't say "Resume".
+  const nextCursor = next && !refreshing ? progress[next.id]?.cursor ?? 0 : 0
   const query = search.trim()
   const results = searchLessons(query)
 
@@ -131,8 +137,8 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
       {/* Phones: a compact Continue above the map; wide screens use the side column instead. */}
       {!query && (next ? (
         <section aria-label="Your next lesson" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-card lg:hidden">
-          <p className="min-w-0 flex-1"><span className="block text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{progress[next.id]?.cursor ? 'Continue' : 'Next lesson'}</span><span className="block font-heading text-lg leading-tight font-semibold">{next.title}</span></p>
-          <a href={lessonHref(next.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">{progress[next.id]?.cursor ? 'Resume' : 'Start'}</a>
+          <p className="min-w-0 flex-1"><span className="block text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{refreshing ? 'Refresh to mend the tablet' : nextCursor ? 'Continue' : 'Next lesson'}</span><span className="block font-heading text-lg leading-tight font-semibold">{next.title}</span></p>
+          <a href={lessonHref(next.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">{refreshing ? 'Refresh' : nextCursor ? 'Resume' : 'Start'}</a>
           {jumpButton}
         </section>
       ) : <div className="lg:hidden"><AllCompleteCard /></div>)}
@@ -141,7 +147,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
         <div>{query ? <LessonSearchResults results={results} progress={progress} /> : <LessonMap progress={progress} recommendedId={next?.id} rankSound={rankSound} />}</div>
         <aside className="grid gap-4 lg:sticky lg:top-6">
           <div className="hidden gap-4 lg:grid">
-            {next ? <ContinueLesson lesson={next} cursor={progress[next.id]?.cursor} compact /> : <AllCompleteCard />}
+            {next ? <ContinueLesson lesson={next} cursor={nextCursor} compact /> : <AllCompleteCard />}
             {jumpButton}
             <NabuPortrait className="relative mx-auto size-32" />
           </div>

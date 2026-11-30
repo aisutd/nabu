@@ -1,4 +1,6 @@
 import HomeProgressCard from '../../components/learner/HomeProgressCard'
+import TimeAwayDialog from '../../components/learner/TimeAwayDialog'
+import useTimeAway from '../../hooks/use_time_away'
 import WeeklyProgress from '../../components/learner/WeeklyProgress'
 import { learningDashboard } from '../../data/learner_dashboard'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
@@ -14,7 +16,9 @@ export default function HomePage() {
   const { progress } = useLessonProgress()
   const { name, demoSignedOut, dailyReminder } = useLearnerPreferences()
   const dashboard = learningDashboard(progress)
-  const { next, streak } = dashboard
+  const { streak } = dashboard
+  const timeAway = useTimeAway(progress)
+  const { next } = timeAway
   const firstName = !demoSignedOut && name.trim().split(/\s+/)[0]
 
   return (
@@ -30,7 +34,8 @@ export default function HomePage() {
         </a>
       </header>
       {dailyReminder && !dashboard.activity[dashboard.today] && <p className="rounded-lg border bg-warning/15 p-3 text-sm">Your daily practice is ready. A lesson question or recorded take counts toward today.</p>}
-      <HomeProgressCard progress={progress} next={next} />
+      {timeAway.screen && <TimeAwayDialog mood={timeAway.screen} daysAway={timeAway.daysAway} refreshCount={timeAway.refreshLessons.length} next={next} onClose={timeAway.closeScreen} />}
+      <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading" className="mb-3 text-2xl font-semibold">Practice a skill</h2>
         <div className="grid gap-3 sm:grid-cols-3">

@@ -4,6 +4,7 @@ import { lessons } from '../../data/lessons'
 import { lessonSummary } from '../../data/lesson_progress'
 import type { LessonProgress } from '../../data/lesson_progress'
 import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } from '../../data/clay'
+import { isMended, localDay, readTimeAway } from '../../data/time_away'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import { ClayBall } from '../learner/ClayCounter'
 
@@ -20,6 +21,16 @@ function claimClay(lessonId: string): Reward {
   const reward = { earned, balance: clayBalance(ledger), saved: earned === 0 || saveLedger(ledger) }
   claimsThisVisit.set(lessonId, reward)
   return reward
+}
+
+// After time away, a finished lesson can be on the refresh list. Its summary says how to
+// mend it, or that it was just mended (only on the day it happened).
+function refreshNote(lessonId: string, progress: LessonProgress): 'needs-refresh' | 'refreshed' | null {
+  const entry = readTimeAway().refresh.find((item) => item.lessonId === lessonId)
+  if (!entry) return null
+  if (!isMended(entry, progress)) return 'needs-refresh'
+  const lastAttempt = progress.attempts.at(-1)
+  return lastAttempt && localDay(new Date(lastAttempt.createdAt)) === localDay(new Date()) ? 'refreshed' : null
 }
 
 // Each ball pops out at a slightly different angle, so they read as a handful, not a stack.
@@ -39,6 +50,7 @@ export default function LessonSummary({ lesson, progress, onRestart }: { lesson:
   const [reward] = useState(() => claimClay(lesson.id))
   const balls = useRef<HTMLSpanElement>(null)
   const { reducedMotion } = useLearnerPreferences()
+  const refresh = refreshNote(lesson.id, progress)
 
   // Clay balls pop out of the badge, bounce once, then roll to the counter; its number changes when they land.
   useEffect(() => {
@@ -86,6 +98,8 @@ export default function LessonSummary({ lesson, progress, onRestart }: { lesson:
     </span>
     <p className="mt-5 text-xs font-bold tracking-widest text-muted-foreground uppercase">English · Lesson complete</p>
     <h1 className="mt-2 text-3xl">A little practice, a step forward.</h1><p className="mt-3 text-muted-foreground">You finished “{lesson.title}”.</p>
+    {refresh === 'needs-refresh' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">This lesson needs a refresh to mend Nabu’s tablet. Choose <strong>Practice again</strong> below and finish it once more.</p>}
+    {refresh === 'refreshed' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">Refreshed. Nabu’s tablet is mending.</p>}
     {/* Always present, so screen readers announce the clay as soon as it's earned. */}
     <p role="status" className={reward.earned > 0 ? 'mt-4 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 font-extrabold text-clay-text' : 'sr-only'}>
       {reward.earned > 0 && reward.saved && <><ClayBall className="size-5" />+{reward.earned} clay<span className="sr-only">. You now have {reward.balance} clay balls.</span></>}
