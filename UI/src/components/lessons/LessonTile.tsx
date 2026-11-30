@@ -18,13 +18,14 @@ type Props = {
   tile: ClimbTile
   progress?: LessonProgress
   current: boolean
+  lockedBy?: string
   open: boolean
   onOpen: (lessonId: string) => void
   onLeave: (lessonId: string) => void
   onClose: () => void
 }
 
-export default function LessonTile({ tile, progress, current, open, onOpen, onLeave, onClose }: Props) {
+export default function LessonTile({ tile, progress, current, lockedBy, open, onOpen, onLeave, onClose }: Props) {
   const { lesson, unit, position } = tile.item
   const status = tileStatus(lesson, progress)
   const tileId = lessonTileId(lesson.id)
@@ -58,10 +59,10 @@ export default function LessonTile({ tile, progress, current, open, onOpen, onLe
       <button id={tileId} type="button" aria-expanded={open} aria-controls={cardId} onClick={openFromTap}
         style={{ width: tileSize, height: tileSize }}
         // The cream ring inside the red outline keeps focus visible on every kiln band.
-        className={`relative grid place-items-center overflow-hidden rounded-xl border-2 bg-card shadow-card focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-action focus-visible:ring-4 focus-visible:ring-card ${current ? 'border-action ring-4 ring-action/30' : status.kind === 'start' ? 'border-dashed border-kiln-6' : 'border-kiln-6'}`}>
-        {status.fill > 0 && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 border-t-2 border-water-surface bg-water" style={{ height: `${status.fill * 100}%` }} />}
-        <span aria-hidden="true" className="relative font-heading text-xl font-semibold">{status.kind === 'completed' ? '✓' : position}</span>
-        <span className="sr-only">Lesson {position}: {lesson.title}, {status.label}{current ? ', recommended next' : ''}</span>
+        className={`relative grid place-items-center overflow-hidden rounded-xl border-2 shadow-card focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-action focus-visible:ring-4 focus-visible:ring-card ${lockedBy ? 'border-kiln-6 bg-secondary text-muted-foreground' : current ? 'border-action bg-card ring-4 ring-action/30' : status.kind === 'start' ? 'border-dashed border-kiln-6 bg-card' : 'border-kiln-6 bg-card'}`}>
+        {!lockedBy && status.fill > 0 && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 border-t-2 border-water-surface bg-water" style={{ height: `${status.fill * 100}%` }} />}
+        <span aria-hidden="true" className="relative font-heading text-xl font-semibold">{lockedBy ? '🔒' : status.kind === 'completed' ? '✓' : position}</span>
+        <span className="sr-only">Lesson {position}: {lesson.title}, {lockedBy ? 'Locked' : status.label}{current ? ', recommended next' : ''}</span>
       </button>
       {/* The padding bridges the gap to the tile, so moving the mouse onto the card doesn't close it. */}
       <div id={cardId} hidden={!open} className={`absolute top-1/2 -translate-y-1/2 ${cardOnLeft ? 'pr-3' : 'pl-3'}`} style={cardStyle}>
@@ -70,12 +71,12 @@ export default function LessonTile({ tile, progress, current, open, onOpen, onLe
           <p className="text-xs font-bold text-muted-foreground">{current && <span className="text-action">Next up · </span>}Unit {unit.number} · {unit.title}</p>
           <p className="mt-0.5 font-heading text-lg leading-tight font-semibold">{lesson.title}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{lesson.category} · {lesson.duration}</p>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          {lockedBy ? <p className="mt-2 text-xs font-bold">Complete {lockedBy} to unlock this rank.</p> : <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-extrabold">{progressNote(status)}</span>
             <a href={lessonHref(lesson.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
               {actionWords[status.kind]}<span className="sr-only"> lesson {position}: {lesson.title}</span>
             </a>
-          </div>
+          </div>}
         </div>
       </div>
     </li>

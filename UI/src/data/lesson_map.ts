@@ -72,6 +72,20 @@ export function bandCompletedCount(band: RankBand, progress: Record<string, Less
   return band.lessonIds.filter((id) => progress[id]?.completed).length
 }
 
+const accessBands = buildLessonMap()
+
+export function firstUnfinishedRank(progress: Record<string, LessonProgress | undefined>, claimed: Record<string, string>) {
+  return accessBands.find((band) => band.runs.some((run) => run.lessons.some(({ lesson }) =>
+    lesson.status === 'ready' && !progress[lesson.id]?.completed && !claimed[lesson.id],
+  )))
+}
+
+export function rankPrerequisite(lessonId: string, unfinished: RankBand | undefined) {
+  if (!unfinished) return undefined
+  const index = accessBands.findIndex((band) => band.lessonIds.includes(lessonId))
+  return index >= unfinished.number ? accessBands[index - 1] : undefined
+}
+
 // Shared by the tile (its id) and the hub (to scroll back to it).
 export function lessonTileId(lessonId: string) {
   return `lesson-tile-${lessonId}`

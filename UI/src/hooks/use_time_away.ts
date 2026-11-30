@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { readLedger } from '../data/clay'
 import { availableLessons, learningDashboard } from '../data/learner_dashboard'
-import { climbPosition } from '../data/lesson_map'
+import { climbPosition, firstUnfinishedRank, rankPrerequisite } from '../data/lesson_map'
 import type { ProgressMap } from '../data/lesson_progress'
 import {
   applyAbsence, awayScreenToShow, daysBetween, lastActiveDay, localDay, markScreenSeen,
@@ -38,6 +38,7 @@ export default function useTimeAway(progress: ProgressMap) {
   const pending = pendingRefresh(state, progress)
   // Refresh in curriculum order, so the climb slips back to the lowest one first.
   const refreshLessons = availableLessons.filter((lesson) => pending.some((entry) => entry.lessonId === lesson.id))
+  const unfinished = firstUnfinishedRank(progress, readLedger().claimed)
 
   function closeScreen() {
     if (!screen || !lastActive) return
@@ -53,7 +54,7 @@ export default function useTimeAway(progress: ProgressMap) {
     hasPractised: lastActive !== null,
     refreshLessons,
     // Refresh lessons come first, then the usual next lesson.
-    next: refreshLessons[0] ?? learningDashboard(progress).next,
+    next: refreshLessons.find(({ id }) => !rankPrerequisite(id, unfinished)) ?? learningDashboard(progress).next,
     screen,
     closeScreen,
   }

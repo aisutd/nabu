@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ProgressMap } from '../../data/lesson_progress'
-import { bandCompletedCount, buildLessonMap, climbLayout, climbSpacing, englishRanksV1, tierAt } from '../../data/lesson_map'
+import { bandCompletedCount, buildLessonMap, climbLayout, climbSpacing, englishRanksV1, firstUnfinishedRank, rankPrerequisite, tierAt } from '../../data/lesson_map'
+import { readLedger } from '../../data/clay'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import LessonTile from './LessonTile'
 import RankBanner from './RankBanner'
@@ -74,14 +75,17 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
   // The current lesson's card starts open, so "what's next" never needs a hover.
   const [openId, setOpenId] = useState<string | null>(recommendedId ?? null)
   const completedTotal = bands.reduce((sum, band) => sum + bandCompletedCount(band, progress), 0)
+  const unfinished = firstUnfinishedRank(progress, readLedger().claimed)
+  const activeBand = layout.tiers[tierIndex].band
 
-  // Reads the scroll position: which tier is in the middle of the view, and how far through it.
+  // Use the middle of the view except near the top, where a short final rank can sit above it.
   const updateClimb = useCallback(() => {
     frame.current = 0
     const panel = scroller.current
     if (!panel) return
-    const middle = layout.height - (panel.scrollTop + panel.clientHeight / 2)
-    const { index, within } = tierAt(layout.tiers, middle)
+    const markerOffset = Math.min(panel.clientHeight / 2, panel.scrollTop + climbSpacing.padTop)
+    const marker = layout.height - (panel.scrollTop + markerOffset)
+    const { index, within } = tierAt(layout.tiers, marker)
     const blend = reducedMotion ? 0 : Math.round(within * maxBlendPercent)
     const from = kilnNumber(index)
     const to = kilnNumber(index + 1)
@@ -92,6 +96,10 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
 
   function onScroll() {
     if (!frame.current) frame.current = window.requestAnimationFrame(updateClimb)
+  }
+
+  function jumpToTop() {
+    scroller.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' })
   }
 
   useEffect(() => () => window.cancelAnimationFrame(frame.current), [])
@@ -136,14 +144,19 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
 
   return (
     <div className="relative h-(--climb-height) overflow-hidden rounded-xl border shadow-card">
-      <RankBanner band={layout.tiers[tierIndex].band} progress={progress} />
+      <RankBanner band={activeBand} progress={progress} unlockedThrough={unfinished?.number ?? Infinity} />
+      <button type="button" onClick={jumpToTop} aria-controls="lesson-map-scroll"
+        className="absolute top-5 right-5 z-40 min-h-11 rounded-lg border bg-card px-3 text-xs font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+        Top of map
+      </button>
       {/* A card-coloured trough keeps the green fill visible on the darkest tiers. */}
       <div role="progressbar" aria-label="Lessons complete" aria-valuemin={0} aria-valuemax={lessonTotal} aria-valuenow={completedTotal} aria-valuetext={`${completedTotal} of ${lessonTotal} lessons complete`}
         // Left edge, because the scrollbar takes the right one.
         className="absolute top-22 bottom-3 left-2 z-30 w-2 overflow-hidden rounded-full border border-kiln-6 bg-card">
         <div className="absolute inset-x-0 bottom-0 bg-rail" style={{ height: `${(completedTotal / lessonTotal) * 100}%` }} />
       </div>
-      <div ref={scroller} onScroll={onScroll} className="h-full scroll-pt-24 scroll-pb-6 overflow-y-auto bg-kiln-1">
+      <div id="lesson-map-scroll" ref={scroller} onScroll={onScroll} role="region" aria-label="Lesson map" tabIndex={0}
+        className="h-full scroll-pt-24 scroll-pb-6 overflow-y-auto bg-kiln-1 focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-action">
         <div className="relative @container" style={{ height: layout.height }}>
           <svg aria-hidden="true" className="absolute inset-0 size-full" viewBox={`0 0 100 ${layout.height}`} preserveAspectRatio="none">
             {layout.tiles.slice(1).map((tile, index) => {
@@ -161,33 +174,36 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
               )
             })}
           </svg>
-          {bands.map((band) => (
-            <section key={band.name} aria-labelledby={`rank-${band.number}`}>
-              <h2 id={`rank-${band.number}`} className="sr-only">{band.name}{band.number <= kilnCount ? `, rank ${band.number} of ${kilnCount}` : ''}, {bandCompletedCount(band, progress)} of {band.total} complete</h2>
-              {band.runs.map((run) => {
-                const first = tileByLesson.get(run.lessons[0].lesson.id)
-                const markerBottom = (first?.y ?? 0) - climbSpacing.levelGap / 2
-                return (
-                  <div key={`${run.unit.number}-${run.lessons[0].position}`}>
-                    {/* The unit marker sits on the path just below the unit's first lesson. A continued unit only needs its name for screen readers. */}
-                    <h3 className={run.continued ? 'sr-only' : 'absolute left-1/2 z-10 -translate-x-1/2 translate-y-1/2 rounded-full border bg-card px-3 py-1 text-xs font-extrabold shadow-card'} style={run.continued ? undefined : { bottom: markerBottom }}>
-                      Unit {run.unit.number}<span className="sr-only"> · {run.unit.title}{run.continued ? ' (continued)' : ''}</span>
-                    </h3>
-                    <ol start={run.lessons[0].position} className="list-none">
-                      {run.lessons.map((item) => {
-                        const tile = tileByLesson.get(item.lesson.id)
-                        if (!tile) return null
-                        return (
-                          <LessonTile key={item.lesson.id} tile={tile} progress={progress[item.lesson.id]} current={item.lesson.id === recommendedId}
-                            open={openId === item.lesson.id} onOpen={setOpenId} onLeave={leaveTile} onClose={() => setOpenId(null)} />
-                        )
-                      })}
-                    </ol>
-                  </div>
-                )
-              })}
-            </section>
-          ))}
+          {bands.map((band) => {
+            const lockedBy = rankPrerequisite(band.lessonIds[0], unfinished)?.name
+            return (
+              <section key={band.name} aria-labelledby={`rank-${band.number}`}>
+                <h2 id={`rank-${band.number}`} className="sr-only">{band.name}{band.number <= kilnCount ? `, rank ${band.number} of ${kilnCount}` : ''}, {lockedBy ? `locked until you complete ${lockedBy}` : `${bandCompletedCount(band, progress)} of ${band.total} complete`}</h2>
+                {band.runs.map((run) => {
+                  const first = tileByLesson.get(run.lessons[0].lesson.id)
+                  const markerBottom = (first?.y ?? 0) - climbSpacing.levelGap / 2
+                  return (
+                    <div key={`${run.unit.number}-${run.lessons[0].position}`}>
+                      {/* The unit marker sits on the path just below the unit's first lesson. A continued unit only needs its name for screen readers. */}
+                      <h3 className={run.continued ? 'sr-only' : 'absolute left-1/2 z-10 -translate-x-1/2 translate-y-1/2 rounded-full border bg-card px-3 py-1 text-xs font-extrabold shadow-card'} style={run.continued ? undefined : { bottom: markerBottom }}>
+                        Unit {run.unit.number}<span className="sr-only"> · {run.unit.title}{run.continued ? ' (continued)' : ''}</span>
+                      </h3>
+                      <ol start={run.lessons[0].position} className="list-none">
+                        {run.lessons.map((item) => {
+                          const tile = tileByLesson.get(item.lesson.id)
+                          if (!tile) return null
+                          return (
+                            <LessonTile key={item.lesson.id} tile={tile} progress={progress[item.lesson.id]} current={!lockedBy && item.lesson.id === recommendedId} lockedBy={lockedBy}
+                              open={openId === item.lesson.id} onOpen={setOpenId} onLeave={leaveTile} onClose={() => setOpenId(null)} />
+                          )
+                        })}
+                      </ol>
+                    </div>
+                  )
+                })}
+              </section>
+            )
+          })}
         </div>
       </div>
     </div>

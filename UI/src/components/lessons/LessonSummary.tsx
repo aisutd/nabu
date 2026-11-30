@@ -3,6 +3,8 @@ import type { Lesson } from '../../data/lessons'
 import { lessons } from '../../data/lessons'
 import { lessonSummary } from '../../data/lesson_progress'
 import type { LessonProgress } from '../../data/lesson_progress'
+import { rankPrerequisite } from '../../data/lesson_map'
+import type { RankBand } from '../../data/lesson_map'
 import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } from '../../data/clay'
 import { isMended, localDay, readTimeAway } from '../../data/time_away'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
@@ -46,9 +48,10 @@ function clayDuration() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-clay')) || 1000
 }
 
-export default function LessonSummary({ lesson, progress, completion, onRestart }: { lesson: Lesson; progress: LessonProgress; completion: Completion | null; onRestart: () => void }) {
+export default function LessonSummary({ lesson, progress, completion, unfinished, onRestart }: { lesson: Lesson; progress: LessonProgress; completion: Completion | null; unfinished?: RankBand; onRestart: () => void }) {
   const summary = lessonSummary(progress, lesson)
-  const next = lessons.slice(lessons.findIndex((item) => item.id === lesson.id) + 1).find((item) => item.status === 'ready')
+  const next = lessons.slice(lessons.findIndex((item) => item.id === lesson.id) + 1)
+    .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished))
   const [reward] = useState(() => claimClay(lesson.id))
   const balls = useRef<HTMLSpanElement>(null)
   const { reducedMotion } = useLearnerPreferences()
