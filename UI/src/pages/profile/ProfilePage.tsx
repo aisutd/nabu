@@ -116,7 +116,7 @@ export default function ProfilePage() {
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {counts.map(({ label, value }) => <div key={label} className={card}><dt className="text-xs font-bold text-muted-foreground sm:text-sm">{label}</dt><dd className="mt-1 font-heading text-3xl text-primary">{value}</dd></div>)}
       </dl>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <div className="grid gap-4">
           <section className={card}>
             <h2 className="text-xl font-semibold">Your next lesson</h2>
@@ -138,11 +138,9 @@ export default function ProfilePage() {
             </ul> : <p className="mt-2 text-sm text-muted-foreground">Practice a speaking lesson or record a word in the <a href="#/pronunciation" className="font-bold text-primary underline">Pronunciation Studio</a> to add it here.</p>}
           </section>
         </div>
-        <div className="grid gap-2">
-          <PracticeCalendar activity={activity} today={today} />
-          <NabuGreeting />
-        </div>
+        <PracticeCalendar activity={activity} today={today} />
       </div>
+      <NabuGreeting />
       <div ref={accountPanel} id="profile-account" hidden={!showAccount}>
         <AccountDetails preferences={preferences} />
       </div>

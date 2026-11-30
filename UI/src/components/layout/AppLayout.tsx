@@ -30,7 +30,7 @@ export default function AppLayout({ currentPage, children }: Props) {
         </button>
       </header>
       <Sidebar currentPage={currentPage} open={menuOpen} onNavigate={() => setMenuOpen(false)} />
-      <main id="page-content" tabIndex={-1} className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${isLearn ? 'flex flex-col' : contentPadding}`}>
+      <main id="page-content" tabIndex={-1} className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${isLearn ? 'flex flex-col' : contentPadding}${currentPage === 'profile' ? ' profile-main' : ''}`}>
         <div className={`mx-auto ${isLearn ? `w-full ${contentPadding}` : currentPage === 'handwriting' ? 'max-w-7xl' : 'max-w-5xl'}${preferenceClasses}`}>
           {isLearn ? <div className="mx-auto max-w-5xl">{children}</div> : children}
         </div>

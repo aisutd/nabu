@@ -597,28 +597,77 @@
 .learner-reduced-motion .greeting-group { flex-wrap: wrap; justify-content: center; width: 100%; padding: 0 1rem; }
 .learner-reduced-motion .greeting-group[aria-hidden="true"] { display: none; }
 
+.profile-main {
+  --profile-base-padding: 1rem;
+  --profile-peek-gutter: clamp(3.75rem, 14vw, 8rem);
+  --profile-greeting-time: 4.6s;
+}
+
+@media (min-width: 40rem) {
+  .profile-main { --profile-base-padding: 1.5rem; }
+}
+
+@media (min-width: 48rem) {
+  .profile-main { --profile-base-padding: 2.5rem; }
+}
+
+@media (min-width: 64rem) {
+  .profile-main { --profile-peek-gutter: clamp(12rem, min(32vw, 55dvh), 36rem); }
+}
+
+.profile-nabu-rail {
+  display: none;
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: var(--profile-peek-gutter);
+  overflow: clip;
+  pointer-events: none;
+}
+
+.profile-nabu-position {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: min(115dvh, calc(var(--profile-peek-gutter) * 2.12));
+  aspect-ratio: 1;
+  /* The hand sits below center on its transparent canvas. */
+  transform: translate(40%, -58%);
+}
+
+@keyframes profile-content-shift {
+  0%, 12%, 92%, 100% { padding-right: var(--profile-base-padding); }
+  32%, 72% { padding-right: var(--profile-peek-gutter); }
+}
+
 @keyframes profile-nabu-peek {
-  from { transform: translateX(calc(100% + 1.25rem)) rotate(12deg); }
-  55% { transform: translateX(28%) rotate(8deg); }
-  to { transform: translateX(0) rotate(0); }
+  0%, 12%, 92%, 100% { transform: translateX(65%) rotate(-40deg); opacity: 0; }
+  22%, 82% { opacity: 1; }
+  32%, 72% { transform: translateX(0) rotate(-40deg); }
 }
 
 @keyframes profile-nabu-wave {
-  0%, 100% { transform: rotate(0); }
-  18%, 54% { transform: rotate(-14deg); }
-  36%, 72% { transform: rotate(13deg); }
+  0%, 34%, 70%, 100% { transform: rotate(0); }
+  40%, 54% { transform: rotate(-9deg); }
+  47%, 61% { transform: rotate(8deg); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .profile-nabu-peek { animation: profile-nabu-peek 680ms ease-out both; }
+  .profile-main:not(:has(> .learner-reduced-motion)) {
+    animation: profile-content-shift var(--profile-greeting-time) ease-in-out both;
+  }
+  .profile-nabu-rail { display: block; }
+  .profile-nabu-peek {
+    transform-origin: 50% 58%;
+    animation: profile-nabu-peek var(--profile-greeting-time) ease-in-out both;
+  }
   .profile-nabu-wave {
-    transform-origin: 52% 82%;
-    animation: profile-nabu-wave 820ms 680ms ease-in-out both;
+    transform-origin: 56% 70%;
+    animation: profile-nabu-wave var(--profile-greeting-time) ease-in-out both;
   }
 }
 
-.learner-reduced-motion .profile-nabu-peek,
-.learner-reduced-motion .profile-nabu-wave { animation: none !important; }
+.learner-reduced-motion .profile-nabu-rail { display: none; }
 
 /* Rank banner on the climb: the new rank slides in from above and pushes the old one out below. */
 @keyframes rank-banner-in {
