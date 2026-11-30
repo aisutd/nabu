@@ -8,7 +8,9 @@
   --card-foreground: oklch(0.290 0.041 57.5);
   --popover: oklch(0.987 0.012 79.8);
   --popover-foreground: oklch(0.290 0.041 57.5);
-  --primary: oklch(0.603 0.183 28.8);
+  /* jam-600: white text on it measures 5.95:1, and as text on cards about 5.6:1. The old
+     jam (oklch 0.603) measured 4.25:1 and 4.09:1, below the 4.5:1 minimum. */
+  --primary: #B5362B;
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.962 0.023 78.2);
   --secondary-foreground: oklch(0.393 0.063 58.9);
@@ -30,12 +32,58 @@
   --chart-5: oklch(0.601 0.098 64.0);
   --sidebar: oklch(0.962 0.023 78.2);
   --sidebar-foreground: oklch(0.290 0.041 57.5);
-  --sidebar-primary: oklch(0.603 0.183 28.8);
+  --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.858 0.068 76.3);
   --sidebar-accent-foreground: oklch(0.290 0.041 57.5);
   --sidebar-border: oklch(0.858 0.068 76.3);
   --sidebar-ring: oklch(0.499 0.084 61.3);
+
+  /* Lesson map tokens. Kiln colours are band backgrounds only: text always sits on
+     card surfaces, because tier 4 fails contrast with every text colour. */
+  --kiln-1: #F4E2C8;
+  --kiln-2: #EACB9F;
+  --kiln-3: #D9A36A;
+  --kiln-4: #C27A47;
+  --kiln-5: #A85A33;
+  --kiln-6: #8A3F22;
+  --kiln-7: #6B2D17;
+  /* Kept as its own name for the lesson map; it now matches --primary. */
+  --action: var(--primary);
+  --action-foreground: oklch(1 0 0);
+  /* Whitish water keeps the tile number readable; the darker surface line shows the level. */
+  --water: oklch(0.92 0.04 220);
+  --water-surface: oklch(0.62 0.11 235);
+  /* Clay balls are the currency (water is progress only). "+10" uses the edge colour: about 8:1 on cards. */
+  --clay-ball: var(--kiln-3);
+  --clay-edge: var(--kiln-6);
+  --clay-highlight: var(--kiln-1);
+  --clay-text: var(--kiln-6);
+  --motion-clay: 1000ms;
+  /* Path line between tiles, one shade per tier (brand kit ziggurat demo). Graphics only, never text. */
+  --path-1: #C9925E;
+  --path-2: #B07440;
+  --path-3: #94592D;
+  --path-4: #7A4322;
+  --path-5: #5F3019;
+  --path-6: #4A2312;
+  --path-7: #33170B;
+  /* Progress rail green from the demo; a shape, so it needs 3:1 against the kiln bands, not text contrast. */
+  --rail: #4F7F31;
+  --size-tile: 3.5rem;
+  --size-tile-current: 4.5rem;
+  --size-lesson-card: 16rem;
+  /* The climb scrolls in its own panel so the banner can stay pinned; it never gets too short to use. */
+  --climb-height: max(26rem, calc(100dvh - 12rem));
+  --motion-fast: 150ms;
+  --motion-banner: 380ms;
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --size-tile: 4.5rem;
+    --size-tile-current: 5.5rem;
+  }
 }
 
 @theme inline {
@@ -79,11 +127,26 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-kiln-1: var(--kiln-1);
+  --color-kiln-2: var(--kiln-2);
+  --color-kiln-3: var(--kiln-3);
+  --color-kiln-4: var(--kiln-4);
+  --color-kiln-5: var(--kiln-5);
+  --color-kiln-6: var(--kiln-6);
+  --color-kiln-7: var(--kiln-7);
+  --color-action: var(--action);
+  --color-action-foreground: var(--action-foreground);
+  --color-water: var(--water);
+  --color-water-surface: var(--water-surface);
+  --color-clay-text: var(--clay-text);
+  --color-rail: var(--rail);
   --shadow-card: 0 2px 4px oklch(0.290 0.041 57.5 / 0.03), 0 8px 24px oklch(0.290 0.041 57.5 / 0.06);
 }
 
 @layer base {
   * { @apply border-border outline-ring/50; }
+  /* One clearly visible focus outline everywhere; components can still set their own. */
+  :focus-visible { outline: 4px solid var(--action); outline-offset: 2px; }
   body { @apply bg-background text-foreground font-sans; }
   h1, h2, h3, h4 { @apply font-heading; }
 }
@@ -112,6 +175,184 @@
 }
 
 /* Failure animation: Nabu splats into the screen, falls, then sits dazed with stars circling his head (~4.6s). */
+.nabu-cheer {
+  --cheer-duration: 1.2s;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: nabu-cheer-fade var(--cheer-duration) ease both;
+}
+
+.nabu-cheer__scene {
+  position: relative;
+  width: min(42vmin, 260px);
+  aspect-ratio: 1;
+}
+
+.nabu-cheer__portrait {
+  transform-origin: center 82%;
+  animation: nabu-cheer-hop var(--cheer-duration) both;
+}
+
+.nabu-cheer__portrait .nabu-portrait__mouth {
+  animation: nabu-cheer-mouth var(--cheer-duration) both;
+}
+
+.nabu-cheer__grin {
+  opacity: 0;
+  animation: nabu-cheer-grin var(--cheer-duration) both;
+}
+
+.nabu-cheer__check {
+  position: absolute;
+  right: 2%;
+  bottom: 8%;
+  width: 24%;
+  aspect-ratio: 1;
+  font-size: clamp(1rem, 6vmin, 2.5rem);
+  animation: nabu-cheer-check var(--cheer-duration) ease-out both;
+}
+
+.nabu-cheer__star {
+  position: absolute;
+  top: 0;
+  left: 42%;
+  width: 16%;
+  animation: nabu-cheer-star var(--cheer-duration) ease-out both;
+}
+
+.nabu-cheer__star--left { --star-x: -270%; --star-y: -55%; --star-turn: -32deg; }
+.nabu-cheer__star--top { --star-x: 0%; --star-y: -175%; --star-turn: 22deg; }
+.nabu-cheer__star--right { --star-x: 270%; --star-y: -80%; --star-turn: 38deg; }
+
+@keyframes nabu-cheer-fade {
+  0%, 100% { opacity: 0; }
+  12%, 78% { opacity: 1; }
+}
+
+@keyframes nabu-cheer-hop {
+  0% { transform: none; animation-timing-function: ease-in; }
+  14% { transform: scale(1.08, 0.82); animation-timing-function: ease-out; }
+  23% { transform: translateY(-10%) scale(0.94, 1.08) rotate(-3deg); animation-timing-function: ease-out; }
+  36% { transform: translateY(-24%) rotate(-5deg); animation-timing-function: ease-in; }
+  56% { transform: scale(1.07, 0.88) rotate(2deg); animation-timing-function: ease-out; }
+  72%, 100% { transform: none; }
+}
+
+@keyframes nabu-cheer-mouth {
+  0%, 28%, 66%, 100% { opacity: 1; }
+  34%, 60% { opacity: 0; }
+}
+
+@keyframes nabu-cheer-grin {
+  0%, 28%, 66%, 100% { opacity: 0; }
+  34%, 60% { opacity: 1; }
+}
+
+@keyframes nabu-cheer-check {
+  0%, 55% { opacity: 0; transform: scale(0.5); }
+  65% { opacity: 1; transform: scale(1.15); }
+  75%, 100% { opacity: 1; transform: none; }
+}
+
+@keyframes nabu-cheer-star {
+  0%, 34% { opacity: 0; transform: scale(0.4); }
+  44% { opacity: 1; }
+  76%, 100% { opacity: 0; transform: translate(var(--star-x), var(--star-y)) rotate(var(--star-turn)); }
+}
+
+.nabu-cheer--recovery { --cheer-duration: 2.15s; }
+.nabu-cheer--recovery .nabu-cheer__scene { width: min(56vmin, 360px); }
+.nabu-cheer--recovery .nabu-cheer__portrait { animation-name: nabu-recovery-nabu; }
+.nabu-cheer--recovery .nabu-portrait__eyes,
+.nabu-cheer--recovery .nabu-portrait__mouth { animation: nabu-recovery-normal var(--cheer-duration) both; }
+.nabu-cheer--recovery .nabu-cheer__grin { animation-name: nabu-recovery-grin; }
+.nabu-cheer__dazed { opacity: 0; animation: nabu-recovery-dazed var(--cheer-duration) both; }
+
+.nabu-cheer__swat {
+  position: absolute;
+  top: 43%;
+  left: 67%;
+  width: 14%;
+  aspect-ratio: 1;
+  border: 2px solid var(--kiln-5);
+  border-radius: 50%;
+  background: var(--kiln-2);
+  opacity: 0;
+  animation: nabu-recovery-swat var(--cheer-duration) both;
+}
+
+.nabu-cheer__trophy {
+  position: absolute;
+  top: 12%;
+  left: 45%;
+  width: 19%;
+  animation: nabu-recovery-star var(--cheer-duration) both;
+}
+
+@keyframes nabu-recovery-nabu {
+  0%, 100% { transform: none; }
+  15% { transform: rotate(-8deg); }
+  29% { transform: translateX(8%) rotate(12deg); }
+  39% { transform: translateX(-6%) rotate(-7deg); }
+  55% { transform: translate(7%, 1%) rotate(8deg); }
+  68% { transform: translateY(-11%) rotate(-5deg); }
+  82% { transform: translateY(-5%); }
+}
+
+@keyframes nabu-recovery-normal {
+  0%, 55% { opacity: 0; }
+  63%, 100% { opacity: 1; }
+}
+
+@keyframes nabu-recovery-dazed {
+  0%, 55% { opacity: 1; }
+  63%, 100% { opacity: 0; }
+}
+
+@keyframes nabu-recovery-grin {
+  0%, 55% { opacity: 0; }
+  63%, 100% { opacity: 1; }
+}
+
+.nabu-cheer--recovery .nabu-portrait__mouth { animation-name: nabu-recovery-hide-mouth; }
+
+@keyframes nabu-recovery-hide-mouth {
+  from, to { opacity: 0; }
+}
+
+@keyframes nabu-recovery-swat {
+  0%, 18% { opacity: 0; transform: none; }
+  23% { opacity: 1; transform: translate(42%, -40%) rotate(20deg); }
+  30% { transform: translate(120%, -130%) rotate(-18deg); }
+  39% { transform: none; }
+  56% { transform: translate(70%, -135%); }
+  71%, 100% { opacity: 1; transform: translate(58%, -223%); }
+}
+
+@keyframes nabu-recovery-star {
+  0% { transform: translate(-100%, 40%) scale(0.68); }
+  15% { transform: translate(65%, -56%) rotate(90deg) scale(0.74); }
+  28% { transform: translate(185%, 46%) rotate(165deg) scale(0.78); }
+  39% { transform: translate(5%, 70%) rotate(270deg) scale(0.65); }
+  48% { transform: translate(-71%, -20%) rotate(320deg) scale(0.72); }
+  56% { transform: translate(177%, 54%) rotate(360deg) scale(0.78); }
+  71%, 100% { transform: translate(154%, -28%) rotate(375deg) scale(1.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nabu-cheer { animation-duration: 0.65s; }
+  .nabu-cheer--recovery .nabu-cheer__scene { width: min(42vmin, 260px); }
+  .nabu-cheer__portrait, .nabu-cheer__check,
+  .nabu-cheer__portrait .nabu-portrait__mouth, .nabu-cheer__grin,
+  .nabu-cheer--recovery .nabu-cheer__portrait, .nabu-cheer--recovery .nabu-portrait__eyes,
+  .nabu-cheer--recovery .nabu-portrait__mouth, .nabu-cheer--recovery .nabu-cheer__grin { animation: none; }
+  .nabu-cheer__star, .nabu-cheer__trophy, .nabu-cheer__swat, .nabu-cheer__dazed { display: none; }
+}
+
 .nabu-fail {
   --nabu-size: min(42vmin, 320px);
   --orbit-rx: calc(var(--nabu-size) * 0.3);
@@ -185,7 +426,6 @@
   height: 100%;
 }
 
-.nabu-fail__face { stroke: var(--foreground); }
 
 /* Normal face until the splat (0.35s), then dazed. */
 .nabu-fail__face-happy { opacity: 0; animation: nabu-fail-happy 4.6s linear forwards; }
@@ -379,3 +619,38 @@
 
 .learner-reduced-motion .profile-nabu-peek,
 .learner-reduced-motion .profile-nabu-wave { animation: none !important; }
+
+/* Rank banner on the climb: the new rank slides in from above and pushes the old one out below. */
+@keyframes rank-banner-in {
+  from { transform: translateY(-110%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes rank-banner-out {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(110%); opacity: 0; }
+}
+
+.rank-banner-enter { animation: rank-banner-in var(--motion-banner) cubic-bezier(.2, .8, .2, 1); }
+.rank-banner-leave { animation: rank-banner-out var(--motion-banner) cubic-bezier(.2, .8, .2, 1) forwards; }
+
+/* Reduced motion: the banner swaps instead of sliding. (The app switch is covered by .learner-reduced-motion.) */
+@media (prefers-reduced-motion: reduce) {
+  .rank-banner-enter, .rank-banner-leave { animation: none; }
+  .rank-banner-leave { display: none; }
+}
+
+.learner-reduced-motion .rank-banner-leave { display: none; }
+
+/* "+10" beside the clay counter: pops in, then the component removes it. */
+@keyframes clay-gain-pop {
+  0% { transform: translateY(0.4rem) scale(0.8); opacity: 0; }
+  30% { transform: translateY(0) scale(1.1); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.clay-gain { animation: clay-gain-pop 400ms cubic-bezier(.2, .8, .2, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .clay-gain { animation: none; }
+}

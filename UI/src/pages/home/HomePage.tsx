@@ -1,4 +1,6 @@
-import ContinueLesson from '../../components/learner/ContinueLesson'
+import HomeProgressCard from '../../components/learner/HomeProgressCard'
+import TimeAwayDialog from '../../components/learner/TimeAwayDialog'
+import useTimeAway from '../../hooks/use_time_away'
 import WeeklyProgress from '../../components/learner/WeeklyProgress'
 import { learningDashboard } from '../../data/learner_dashboard'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
@@ -14,7 +16,9 @@ export default function HomePage() {
   const { progress } = useLessonProgress()
   const { name, demoSignedOut, dailyReminder } = useLearnerPreferences()
   const dashboard = learningDashboard(progress)
-  const { next, streak } = dashboard
+  const { streak } = dashboard
+  const timeAway = useTimeAway(progress)
+  const { next } = timeAway
   const firstName = !demoSignedOut && name.trim().split(/\s+/)[0]
 
   return (
@@ -30,7 +34,8 @@ export default function HomePage() {
         </a>
       </header>
       {dailyReminder && !dashboard.activity[dashboard.today] && <p className="rounded-lg border bg-warning/15 p-3 text-sm">Your daily practice is ready. A lesson question or recorded take counts toward today.</p>}
-      <ContinueLesson lesson={next} cursor={next ? progress[next.id]?.cursor : 0} />
+      {timeAway.screen && <TimeAwayDialog mood={timeAway.screen} daysAway={timeAway.daysAway} refreshCount={timeAway.refreshLessons.length} next={next} onClose={timeAway.closeScreen} />}
+      <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading" className="mb-3 text-2xl font-semibold">Practice a skill</h2>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -48,7 +53,7 @@ export default function HomePage() {
         <WeeklyProgress week={dashboard.week} activity={dashboard.activity} count={dashboard.weekDays} today={dashboard.today} />
         <a href="#/lesson" className="flex flex-col justify-center rounded-xl border bg-primary/10 p-5 hover:bg-primary/15 sm:p-6">
           <strong className="font-heading text-2xl">Explore lessons <span aria-hidden="true">→</span></strong>
-          <span className="mt-2 text-sm text-muted-foreground">Browse the full learning path.</span>
+          <span className="mt-2 text-sm">Browse the full learning path.</span>
         </a>
       </div>
     </div>

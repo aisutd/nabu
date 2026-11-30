@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Question } from '../../data/lessons'
 import { canContinueQuestion, handwritingPassScore } from '../../data/lesson_progress'
 import type { Attempt } from '../../data/lesson_progress'
@@ -6,7 +6,7 @@ import type { SpeakingResult } from '../../api/speaking'
 import SpeakingActivity from '../speaking/SpeakingActivity'
 import LessonPicture from './LessonPicture'
 import { HandwritingPractice, SigningPractice } from './LetterPractice'
-import NabuFailAnimation from '../feedback/NabuFailAnimation'
+import NabuAnswerAnimation from '../feedback/NabuAnswerAnimation'
 
 const primary = 'min-h-12 rounded-lg bg-primary px-6 py-3 font-bold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40'
 const secondary = 'min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary disabled:opacity-40'
@@ -41,7 +41,13 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
   const [written, setWritten] = useState(previous?.answer ?? '')
   const [attempt, setAttempt] = useState<Attempt | null>(previous ?? null)
   const [busy, setBusy] = useState(false)
-  const [failPlay, setFailPlay] = useState<number | null>(null)
+  const [feedbackPlay, setFeedbackPlay] = useState<{ correct: boolean; recovered: boolean; id: number } | null>(null)
+  const missed = useRef(!!previous && !previous.skipped && !canContinueQuestion(question, previous))
+  // After "Check answer" that button disappears; focus moves to what comes next instead of
+  // falling back to the top of the page.
+  const justChecked = useRef(false)
+  const continueButton = useRef<HTMLButtonElement>(null)
+  const tryAgainButton = useRef<HTMLButtonElement>(null)
   const knowledgeQuestion = question.kind === 'choice' || question.kind === 'sentence' || question.kind === 'text'
   const checked = knowledgeQuestion && attempt !== null && !attempt.skipped
   const ready = canContinueQuestion(question, attempt)
@@ -51,12 +57,29 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     onBusyChange(value)
   }, [onBusyChange])
 
+  // Runs once the result is on screen: Continue if the answer passed, otherwise Try again.
+  useEffect(() => {
+    if (!justChecked.current) return
+    justChecked.current = false
+    const next = continueButton.current && !continueButton.current.disabled ? continueButton.current : tryAgainButton.current
+    next?.focus()
+  }, [attempt])
+
   function makeAttempt(answerIds: string[], answer: string, correct: boolean | null, skipped = false): Attempt {
     return { questionId: question.id, answerIds, answer, correct, skipped, createdAt: new Date().toISOString() }
   }
 
+  function submitAnswer(next: Attempt) {
+    const correct = canContinueQuestion(question, next)
+    setFeedbackPlay({ correct, recovered: correct && missed.current, id: Date.now() })
+    missed.current = !correct
+    setAttempt(next)
+    onAttempt(next)
+  }
+
   function checkAnswer() {
     if (checked) return
+    justChecked.current = true
     let next: Attempt
     if (question.kind === 'text') {
       const answer = written.toLowerCase().replace(/[‘’]/g, "'").replace(/[.,!?]/g, ' ').trim().replace(/\s+/g, ' ')
@@ -70,9 +93,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     } else {
       return
     }
-    setAttempt(next)
-    onAttempt(next)
-    if (!next.correct) setFailPlay(Date.now())
+    submitAnswer(next)
   }
 
   function speakingComplete(result: SpeakingResult) {
@@ -90,17 +111,13 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
   function checkSign(letter: string) {
     if (question.kind !== 'signing') return
     const next = makeAttempt([], letter, letter === question.letter)
-    setAttempt(next)
-    onAttempt(next)
-    if (!next.correct) setFailPlay(Date.now())
+    submitAnswer(next)
   }
 
   function reviewHandwriting(similarity: number) {
     if (question.kind !== 'handwriting') return
     const next = { ...makeAttempt([], question.letter, null), handwriting: { similarity } }
-    setAttempt(next)
-    onAttempt(next)
-    if (!canContinueQuestion(question, next)) setFailPlay(Date.now())
+    submitAnswer(next)
   }
 
   const showFeedback = attempt && !attempt.skipped && !busy
@@ -114,11 +131,11 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
 
   return (
     <div>
-      {failPlay !== null && <NabuFailAnimation key={failPlay} onDone={() => setFailPlay(null)} />}
+      {feedbackPlay && <NabuAnswerAnimation key={feedbackPlay.id} correct={feedbackPlay.correct} recovered={feedbackPlay.recovered} onDone={() => setFeedbackPlay(null)} />}
       {question.kind === 'speaking' ? (
         <>
           <p className="mb-5 text-muted-foreground">{question.prompt}</p>
-          <SpeakingActivity exerciseId={question.exerciseId} showReference={question.showReference}
+          <SpeakingActivity exerciseId={question.exerciseId} showReference={question.showReference} previousMismatch={previous?.speaking?.match === false}
             onComplete={speakingComplete} onAttemptReset={() => setAttempt(null)} onBusyChange={reportBusy} />
         </>
       ) : question.kind === 'signing' ? (
@@ -174,9 +191,9 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
             {!ready && !showFeedback && <p className="text-xs text-muted-foreground">{continueHint}</p>}
           </div>
         ) : !ready && (checked
-          ? <button type="button" onClick={() => { setAttempt(null); setSelected([]) }} className={secondary}>Try again</button>
+          ? <button ref={tryAgainButton} type="button" onClick={() => { setAttempt(null); setSelected([]) }} className={secondary}>Try again</button>
           : <button type="button" onClick={checkAnswer} disabled={question.kind === 'text' ? !written.trim() : selected.length === 0 || (question.kind === 'sentence' && selected.length !== question.tokens.length)} className={primary}>Check answer</button>)}
-        <button type="button" disabled={busy || !ready} onClick={onAdvance} className={`ml-auto ${primary}`}>Continue →</button>
+        <button ref={continueButton} type="button" disabled={busy || !ready} onClick={onAdvance} className={`ml-auto ${primary}`}>Continue →</button>
       </footer>
     </div>
   )

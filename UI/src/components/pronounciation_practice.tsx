@@ -229,7 +229,7 @@ export default function PronunciationPractice() {
                   setSelected(word.id)
                   if (free) setMode('guided')
                 }}
-                className="flex min-h-14 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border bg-card px-3 text-left font-heading text-xl font-medium shadow-card hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary disabled:opacity-50">
+                className="flex min-h-14 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border bg-card px-3 text-left font-heading text-xl font-medium shadow-card hover:border-primary aria-pressed:border-primary aria-pressed:border-2 aria-pressed:bg-primary/10 disabled:opacity-50">
                 {word.word}
                 {done && <span className="grid size-5 shrink-0 place-items-center rounded-full bg-success/20 text-xs text-foreground"><span aria-hidden="true">✓</span><span className="sr-only">Practiced</span></span>}
               </button>
