@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -17,12 +18,14 @@ matplotlib.use("Agg")
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 
-from pronounciation.mouth_training import MouthEncoder
+from pronounciation.mouth_training import MouthEncoder  # noqa: F401  (kept for teammates importing it from here)
 from pronounciation.preprocess_recordings import normalize_landmarks, resample_sequence
 
 from .compare import compare, plot
 from .detector import MouthTracker
-from .transcribe import check
+from .multilingual import DEFAULT_LANGUAGE, MULTIVSR_LANGUAGES, NABU_LANGUAGES, ascii_slug, language_info
+from .multilingual_model import MULTILINGUAL_MODE, checkpoint_languages, load_encoder
+from .transcribe import MULTILINGUAL_MODEL, check
 from .video_input import landmarks_from_video, prepare_wav
 
 app = FastAPI(title="Nabu Pronunciation")
@@ -32,9 +35,34 @@ PLOTS.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=str(DATA)), name="media")
 processing = Lock()
 
-MODEL_PATH = Path(os.environ.get("NABU_MOUTH_CHECKPOINT", r"C:\NabuData\models\nabu_multivsr_overnight_b0050.pt"))
+# Bundled mouth-model checkpoints.
+MODEL_DIR = Path(__file__).resolve().parent / "models"
+MODEL_PATH = Path(os.environ.get(
+    "NABU_MOUTH_CHECKPOINT",
+    str(MODEL_DIR / "nabu_english_b0050.pt")
+))
+MODEL_REGISTRY = Path(os.environ.get(
+    "NABU_MOUTH_MODEL_REGISTRY",
+    str(MODEL_DIR / "nabu_language_models.json")
+))
+BUNDLED_MODELS = {
+    "es": MODEL_DIR / "nabu_multilingual_r0002.pt",
+    "fr": MODEL_DIR / "nabu_multilingual_r0002.pt",
+}
+MIN_LANGUAGE_TRAIN_CLIPS = int(os.environ.get("NABU_MIN_LANGUAGE_TRAIN_CLIPS", "1000"))
 MODEL_SHAPE = (29, 40, 3)
 MAX_WORD_SECONDS = 2.5
+
+
+class LanguageNotTrained(RuntimeError):
+    """No validated mouth model exists for this language; never fall back to another language's model."""
+
+    def __init__(self, language, status, reason):
+        super().__init__(reason)
+        self.language, self.status, self.reason = language, status, reason
+
+    def detail(self):
+        return {"error": f"language_{self.status}", "language": self.language, "status": self.status, "reason": self.reason}
 
 
 def video_path(recording_id: UUID):
@@ -44,31 +72,90 @@ def video_path(recording_id: UUID):
     return path
 
 
-@lru_cache(maxsize=1)
-def mouth_model():
-    if not MODEL_PATH.is_file():
-        raise RuntimeError(f"Mouth model checkpoint not found: {MODEL_PATH}")
+def checkpoint_for(language: str):
+    """Registered checkpoint for a language, or None. English falls back to NABU_MOUTH_CHECKPOINT/b0050."""
+    override = os.environ.get(f"NABU_MOUTH_CHECKPOINT_{language.upper()}")
+    if override:
+        return Path(override)
+    if MODEL_REGISTRY.is_file():
+        try:
+            registry = json.loads(MODEL_REGISTRY.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise RuntimeError(f"Unreadable model registry {MODEL_REGISTRY}: {error}") from error
+        if isinstance(registry, dict) and registry.get(language):
+            return Path(registry[language])
+    if language == DEFAULT_LANGUAGE:
+        return MODEL_PATH
+    return BUNDLED_MODELS.get(language)
+
+
+@lru_cache(maxsize=8)
+def _load_language_model(language: str, path_text: str):
+    path = Path(path_text)
+    if not path.is_file():
+        raise RuntimeError(f"Mouth model checkpoint not found: {path}")
     try:
-        checkpoint = torch.load(MODEL_PATH, map_location="cpu", weights_only=True)
-        if checkpoint.get("training_mode") != "multivsr-finetune" or tuple(checkpoint.get("input_shape", ())) != MODEL_SHAPE:
+        model, checkpoint = load_encoder(path)
+        mode = checkpoint.get("training_mode")
+        if mode not in ("multivsr-finetune", MULTILINGUAL_MODE) or tuple(checkpoint.get("input_shape", ())) != MODEL_SHAPE:
             raise ValueError("Checkpoint is not a compatible 29x40x3 MultiVSR mouth model")
-        hidden = int(checkpoint.get("hidden", 64))
-        embedding_dim = int(checkpoint.get("embedding_dim", 64))
-        model = MouthEncoder(hidden=hidden, embedding_dim=embedding_dim)
-        model.load_state_dict(checkpoint["model_state"], strict=True)
-        model.eval()
-        return model, {
-            "checkpoint": MODEL_PATH.name,
-            "architecture": "BiGRU MouthEncoder",
-            "input_shape": list(MODEL_SHAPE),
-            "embedding_dimension": embedding_dim,
-            "training_recordings": len(checkpoint.get("train_filenames", [])),
-            "validation_recordings": len(checkpoint.get("validation_filenames", [])),
-            "best_held_out_contrastive_loss": checkpoint.get("best_validation_loss"),
-            "objective": "same-recording contrastive representation learning",
-        }
     except Exception as error:
         raise RuntimeError(f"Could not load mouth model: {error}") from error
+    name = NABU_LANGUAGES[language].name
+    trained = checkpoint_languages(checkpoint)
+    if language not in trained:
+        raise LanguageNotTrained(language, "not_trained",
+                                 f"Checkpoint {path.name} was not trained on {name} data (trained on: {', '.join(trained) or 'none'}).")
+    stats = (checkpoint.get("language_stats") or {}).get(language, {})
+    if mode == MULTILINGUAL_MODE:
+        if not checkpoint.get("training_complete"):
+            raise LanguageNotTrained(language, "not_trained", f"Training of {path.name} did not complete; refusing to serve it.")
+        if int(stats.get("train_clips", 0)) < MIN_LANGUAGE_TRAIN_CLIPS:
+            raise LanguageNotTrained(language, "insufficiently_trained",
+                                     f"{path.name} saw only {stats.get('train_clips', 0)} {name} training clips "
+                                     f"(< {MIN_LANGUAGE_TRAIN_CLIPS} required by NABU_MIN_LANGUAGE_TRAIN_CLIPS).")
+    return model, {
+        "checkpoint": path.name,
+        "architecture": "BiGRU MouthEncoder" + ("" if model.conditioning == "none" else f" + {model.conditioning} language conditioning"),
+        "input_shape": list(MODEL_SHAPE),
+        "embedding_dimension": model.embedding_dim,
+        "training_recordings": int(stats.get("train_clips", len(checkpoint.get("train_filenames", [])))),
+        "validation_recordings": int(stats.get("val_clips", len(checkpoint.get("validation_filenames", [])))),
+        "best_held_out_contrastive_loss": checkpoint.get("best_validation_loss"),
+        "objective": "same-recording contrastive representation learning" if checkpoint.get("objective") in (None, "instance",
+                     "same-recording contrastive representation learning") else f"{checkpoint['objective']} contrastive representation learning",
+        "language": language,
+        "trained_languages": trained,
+    }
+
+
+def mouth_model_for(language: str = DEFAULT_LANGUAGE):
+    """(model, info) for a Nabu language; raises LanguageNotTrained instead of reusing another language's model."""
+    info = language_info(language)
+    if info.code not in MULTIVSR_LANGUAGES:
+        raise LanguageNotTrained(info.code, "unavailable_in_multivsr", info.note)
+    path = checkpoint_for(info.code)
+    if path is None:
+        raise LanguageNotTrained(info.code, "not_trained",
+                                 f"No {info.name} mouth model has been trained yet. MultiVSR contains {info.name} face-track "
+                                 f"metadata, but no {info.name} source videos have been ingested and trained, so no "
+                                 f"{info.name} neural comparison can be made.")
+    return _load_language_model(info.code, str(path))
+
+
+def mouth_model():
+    """Backward-compatible English model accessor (unchanged signature and info keys)."""
+    return mouth_model_for(DEFAULT_LANGUAGE)
+
+
+mouth_model.cache_clear = _load_language_model.cache_clear
+
+
+def validated_language(language: str):
+    try:
+        return language_info(language).code
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 def mouth_input_from_video(path: Path):
@@ -120,13 +207,14 @@ def mouth_input_from_video(path: Path):
     return np.ascontiguousarray(fixed, dtype=np.float32)
 
 
-def neural_result(user_path: Path, example_path: Path):
-    model, info = mouth_model()
+def neural_result(user_path: Path, example_path: Path, language: str = DEFAULT_LANGUAGE):
+    model, info = mouth_model_for(language)
     user_data = mouth_input_from_video(user_path)
     example_data = mouth_input_from_video(example_path)
+    lang_ids = model.language_ids([info["language"]]) if model.conditioning != "none" else None
     with torch.inference_mode():
-        user_embedding = model(torch.from_numpy(user_data[None]))
-        example_embedding = model(torch.from_numpy(example_data[None]))
+        user_embedding = model(torch.from_numpy(user_data[None]), lang_ids)
+        example_embedding = model(torch.from_numpy(example_data[None]), lang_ids)
         similarity = float(torch.sum(user_embedding * example_embedding).item())
     if not np.isfinite(similarity):
         raise ValueError("Model returned a non-finite similarity")
@@ -137,7 +225,12 @@ def neural_result(user_path: Path, example_path: Path):
         "embedding_dimension": info["embedding_dimension"],
         "metric": "uncalibrated_mouth_motion_embedding_similarity",
         "note": "Not a pronunciation score or percentage; clips must contain one trimmed word.",
+        "language": info["language"],
     }
+
+
+def not_trained_result(error: LanguageNotTrained):
+    return {"available": False, "language": error.language, "language_status": error.status, "reason": error.reason}
 
 
 @app.post("/recordings", status_code=201)
@@ -158,20 +251,31 @@ def upload_video(video: UploadFile):
 
 
 @app.post("/recordings/{recording_id}/transcription")
-def transcription(recording_id: UUID, label: str):
+def transcription(recording_id: UUID, label: str, language: str = DEFAULT_LANGUAGE):
+    language = validated_language(language)
     source = video_path(recording_id)
     with processing:
         try:
             wav = prepare_wav(str(source), str(source.with_suffix(".wav")))
         except subprocess.CalledProcessError as error:
             raise HTTPException(422, "Could not extract audio from the video") from error
-        heard, match = check(wav, label)
-    return {"heard": heard, "expected": label, "match": match}
+        heard, match = check(wav, label, language)
+    return {"heard": heard, "expected": label, "match": match, "language": language}
+
+
+def plot_filename(label: str):
+    lowered = label.strip().lower()
+    if lowered.isascii():
+        # Unchanged rule for ASCII (English) labels.
+        return re.sub(r"[^a-z0-9_-]+", "_", lowered).strip("_")
+    # 'niño' -> 'ni_o_<hash>', 'नमस्ते' -> 'label_<hash>': distinct, filesystem-safe, never empty.
+    return ascii_slug(label)
 
 
 @app.post("/comparisons")
-def comparison(user_id: UUID, example_id: UUID, label: str):
-    filename = re.sub(r"[^a-z0-9_-]+", "_", label.strip().lower()).strip("_")
+def comparison(user_id: UUID, example_id: UUID, label: str, language: str = DEFAULT_LANGUAGE):
+    language = validated_language(language)
+    filename = plot_filename(label)
     if not filename or len(filename) > 100:
         raise HTTPException(422, "Label must produce a filename of 1–100 characters using letters or numbers")
     user_path, example_path = video_path(user_id), video_path(example_id)
@@ -194,7 +298,9 @@ def comparison(user_id: UUID, example_id: UUID, label: str):
         # Keep the legacy comparison working even when a video isn't a trimmed word.
         if len(label.strip().split()) == 1:
             try:
-                neural = neural_result(user_path, example_path)
+                neural = neural_result(user_path, example_path, language)
+            except LanguageNotTrained as error:
+                neural = not_trained_result(error)
             except (ValueError, RuntimeError) as error:
                 neural = {"available": False, "reason": str(error)}
         else:
@@ -212,13 +318,17 @@ def comparison(user_id: UUID, example_id: UUID, label: str):
 
 
 @app.post("/comparisons/neural")
-def neural_comparison(user_id: UUID, example_id: UUID, label: str):
+def neural_comparison(user_id: UUID, example_id: UUID, label: str, language: str = DEFAULT_LANGUAGE):
+    language = validated_language(language)
     if len(label.strip().split()) != 1:
         raise HTTPException(422, "Neural comparison needs a single expected word")
     user_path, example_path = video_path(user_id), video_path(example_id)
     with processing:
         try:
-            result = neural_result(user_path, example_path)
+            result = neural_result(user_path, example_path, language)
+        except LanguageNotTrained as error:
+            # Explicitly refuse: never return a score computed with another language's model.
+            raise HTTPException(422, error.detail()) from error
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         except RuntimeError as error:
@@ -227,9 +337,32 @@ def neural_comparison(user_id: UUID, example_id: UUID, label: str):
 
 
 @app.get("/models/mouth")
-def mouth_model_info():
+def mouth_model_info(language: str = DEFAULT_LANGUAGE):
+    language = validated_language(language)
     try:
-        _, info = mouth_model()
+        _, info = mouth_model_for(language)
+    except LanguageNotTrained as error:
+        return {"loaded": False, **error.detail()}
     except RuntimeError as error:
         raise HTTPException(503, str(error)) from error
     return {**info, "loaded": True, "device": "cpu"}
+
+
+@app.get("/languages")
+def languages():
+    """Per-language capability report: transcription support and whether a validated mouth model exists."""
+    report = []
+    for code, info in NABU_LANGUAGES.items():
+        try:
+            _, model_info = mouth_model_for(code)
+            neural = {"status": "trained", "checkpoint": model_info["checkpoint"],
+                      "training_recordings": model_info["training_recordings"]}
+        except LanguageNotTrained as error:
+            neural = {"status": error.status, "reason": error.reason}
+        except RuntimeError as error:
+            neural = {"status": "error", "reason": str(error)}
+        report.append({"code": code, "name": info.name, "in_multivsr": info.in_multivsr,
+                       "transcription": {"supported": True, "whisper_model": "small.en" if code == "en" else MULTILINGUAL_MODEL},
+                       "neural_mouth_model": neural})
+    return {"default": DEFAULT_LANGUAGE, "languages": report,
+            "note": "Neural similarity is an uncalibrated mouth-motion metric, not a pronunciation score."}
