@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { readLedger } from '../data/clay'
 import { availableLessons, learningDashboard } from '../data/learner_dashboard'
 import { climbPosition } from '../data/lesson_map'
+import { parseProgress } from '../data/lesson_progress'
+import { courseLessons, courseProgressKeys } from '../data/courses'
 import type { ProgressMap } from '../data/lesson_progress'
 import {
   applyAbsence, awayScreenToShow, daysBetween, lastActiveDay, localDay, markScreenSeen,
@@ -11,10 +13,21 @@ import type { TimeAwayState } from '../data/time_away'
 
 // Every saved date that shows practice: lesson answers and pronunciation days (from the
 // dashboard), plus clay claims, which survive "Practice again" clearing a lesson's answers.
+// ASL practice counts too: time away is about practising at all, in any course.
+// (Refresh lessons stay English-only; see pendingRefresh, which reads English progress.)
+function aslPracticeDays() {
+  try {
+    const asl = parseProgress(localStorage.getItem(courseProgressKeys.asl), courseLessons('asl'))
+    return Object.values(asl).flatMap((run) => run.attempts.filter((attempt) => !attempt.skipped).map((attempt) => localDay(new Date(attempt.createdAt))))
+  } catch {
+    return []
+  }
+}
+
 function activeDaysFrom(progress: ProgressMap) {
   const practiceDays = Object.keys(learningDashboard(progress).activity)
   const clayDays = Object.values(readLedger().claimed).map((date) => localDay(new Date(date)))
-  return [...new Set([...practiceDays, ...clayDays])]
+  return [...new Set([...practiceDays, ...clayDays, ...aslPracticeDays()])]
 }
 
 // Done while reading the first state, not in an effect, and safe to repeat: an absence

@@ -1,0 +1,179 @@
+import type { Draft, DraftResult, DraftWord } from '../api/asl_exercises'
+
+// One sentence-signing try, independent of React so its rules can be tested with a fake API.
+// The screen asks it to start, verify, try again or stop, and redraws from its view.
+
+export const pollEveryMs = 250
+// About a second of failed polls before warning, so one slow reply doesn't flash an error.
+export const pollFailuresBeforeWarning = 4
+
+export type SigningStatus = 'idle' | 'starting' | 'signing' | 'verifying' | 'complete' | 'incomplete' | 'failed'
+// service-down: nothing answered. unavailable: 503 on start (no model or vocabulary).
+// busy: 409, another camera exercise. expired: 404. camera: capture error (or 503 on verify).
+// connection: polls stopped answering. submit-lost: Verify got no reply; the draft is kept.
+export type SigningProblem = 'service-down' | 'unavailable' | 'busy' | 'expired' | 'camera' | 'connection' | 'submit-lost'
+
+export type SigningView = { status: SigningStatus; words: DraftWord[]; problem: SigningProblem | null; announcement: string; canVerify: boolean }
+
+export type SigningApi = {
+  start: (exerciseId: string, sessionId: string) => Promise<DraftResult>
+  poll: (sessionId: string) => Promise<DraftResult>
+  submit: (sessionId: string) => Promise<DraftResult>
+  cancel: (sessionId: string) => Promise<unknown>
+}
+
+type Deps = {
+  exerciseId: string
+  api: SigningApi
+  newId: () => string
+  // Runs fn after ms; returns a function that cancels it.
+  wait: (ms: number, fn: () => void) => () => void
+  onChange: (view: SigningView) => void
+  onComplete: (words: DraftWord[]) => void
+}
+
+// The words are matched in any order, so the message counts rather than lists them.
+export function recognizedMessage(words: DraftWord[]): string {
+  const total = words.length
+  if (total === 0) return ''
+  const matched = words.filter((word) => word.matched).length
+  if (matched === total) return total === 2 ? 'Both signs recognized.' : `All ${total} signs recognized.`
+  return `${matched} of ${total} signs recognized.`
+}
+
+function byIndex(words: DraftWord[]): DraftWord[] {
+  return [...words].sort((a, b) => a.index - b.index)
+}
+
+const blockingProblems: SigningProblem[] = ['camera', 'connection']
+
+export function createSigningSession(deps: Deps) {
+  const { exerciseId, api, newId, wait, onChange, onComplete } = deps
+  let view: SigningView = { status: 'idle', words: [], problem: null, announcement: '', canVerify: false }
+  let sessionId: string | null = null
+  // Every start or stop bumps this; replies that belong to an older one are ignored.
+  let generation = 0
+  let cancelPoll: (() => void) | null = null
+  let pollFailures = 0
+
+  function set(change: Partial<Pick<SigningView, 'status' | 'words' | 'problem'>>) {
+    const next = { ...view, ...change }
+    next.announcement = recognizedMessage(next.words)
+    next.canVerify = next.status === 'signing' && sessionId !== null && !(next.problem && blockingProblems.includes(next.problem))
+    view = next
+    onChange(view)
+  }
+
+  function clearPoll() {
+    cancelPoll?.()
+    cancelPoll = null
+  }
+
+  function schedulePoll(owner: number) {
+    clearPoll()
+    cancelPoll = wait(pollEveryMs, () => { void poll(owner) })
+  }
+
+  function finish(draft: Draft) {
+    clearPoll()
+    const words = byIndex(draft.words)
+    if (draft.result === 'complete') {
+      set({ status: 'complete', words, problem: null })
+      onComplete(words)
+    } else {
+      set({ status: 'incomplete', words, problem: null })
+    }
+  }
+
+  function expire() {
+    clearPoll()
+    sessionId = null
+    set({ status: 'failed', problem: 'expired' })
+  }
+
+  // A snapshot from the backend replaces the local word states. Matches stay visible
+  // through a capture error; a lost Verify keeps its message until Verify is tried again.
+  function applyDraft(draft: Draft) {
+    if (draft.phase === 'submitted' && draft.result) { finish(draft); return }
+    const problem: SigningProblem | null = draft.capture_error ? 'camera' : view.problem === 'submit-lost' ? 'submit-lost' : null
+    set({ status: 'signing', words: byIndex(draft.words), problem })
+  }
+
+  async function poll(owner: number) {
+    if (owner !== generation || !sessionId) return
+    const reply = await api.poll(sessionId)
+    if (owner !== generation) return
+    if (reply.ok) {
+      pollFailures = 0
+      applyDraft(reply.draft)
+    } else if (reply.status === 404) {
+      expire()
+      return
+    } else {
+      pollFailures += 1
+      if (pollFailures >= pollFailuresBeforeWarning) set({ problem: 'connection' })
+    }
+    if (view.status === 'signing') schedulePoll(owner)
+  }
+
+  async function start() {
+    generation += 1
+    const owner = generation
+    clearPoll()
+    pollFailures = 0
+    sessionId = newId()
+    set({ status: 'starting', words: [], problem: null })
+    let reply = await api.start(exerciseId, sessionId)
+    if (owner !== generation) return
+    // A network retry reuses the same ID, so the backend can't open two drafts.
+    if (!reply.ok && reply.status === 'network') {
+      reply = await api.start(exerciseId, sessionId)
+      if (owner !== generation) return
+    }
+    if (!reply.ok) {
+      sessionId = null
+      const problem: SigningProblem = reply.status === 409 ? 'busy' : reply.status === 503 ? 'unavailable' : 'service-down'
+      set({ status: 'failed', problem })
+      return
+    }
+    applyDraft(reply.draft)
+    if (view.status === 'signing') schedulePoll(owner)
+  }
+
+  async function verify() {
+    if (!view.canVerify || !sessionId) return
+    const owner = generation
+    const id = sessionId
+    clearPoll()
+    set({ status: 'verifying', problem: null })
+    let reply = await api.submit(id)
+    if (owner !== generation) return
+    // Repeated submits return the same grade, so one quiet retry is safe.
+    if (!reply.ok && reply.status === 'network') {
+      reply = await api.submit(id)
+      if (owner !== generation) return
+    }
+    if (reply.ok && reply.draft.phase === 'submitted' && reply.draft.result) { finish(reply.draft); return }
+    if (!reply.ok && reply.status === 404) { expire(); return }
+    // A capture-related 503 keeps the draft: matches stay, Verify returns after recovery.
+    // A lost reply keeps it too; the next poll may even show the grade that was saved.
+    const problem: SigningProblem = !reply.ok && reply.status === 503 ? 'camera' : 'submit-lost'
+    set({ status: 'signing', problem })
+    schedulePoll(owner)
+  }
+
+  // Releases the draft and ignores anything still on its way back.
+  function stop() {
+    generation += 1
+    clearPoll()
+    if (sessionId) void api.cancel(sessionId)
+    sessionId = null
+  }
+
+  function tryAgain() {
+    stop()
+    void start()
+  }
+
+  return { start, verify, tryAgain, stop, getView: () => view }
+}

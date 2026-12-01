@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react'
-import { advanceProgress, emptyProgress, parseProgress, progressKey } from '../data/lesson_progress'
+import { advanceProgress, emptyProgress, parseProgress } from '../data/lesson_progress'
+import { courseLessons, courseProgressKeys } from '../data/courses'
+import type { CourseId } from '../data/courses'
 import type { Attempt, ProgressMap } from '../data/lesson_progress'
 import type { Lesson } from '../data/lessons'
 
-export default function useLessonProgress() {
+// Each course saves its own progress; English is the default, so existing callers are unchanged.
+export default function useLessonProgress(course: CourseId = 'english') {
+  const progressKey = courseProgressKeys[course]
   const [progress, setProgress] = useState<ProgressMap>(() => {
-    try { return parseProgress(localStorage.getItem(progressKey)) } catch { return {} }
+    try { return parseProgress(localStorage.getItem(progressKey), courseLessons(course)) } catch { return {} }
   })
   const current = useRef(progress)
   const [storageError, setStorageError] = useState(false)

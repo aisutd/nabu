@@ -93,3 +93,20 @@ test('saved data survives bad values', () => {
   assert.equal(away.lastActiveDay(['2026-11-03', '2026-11-12', '2026-11-07']), '2026-11-12')
   assert.equal(away.daysBetween('2026-11-01', '2026-11-08'), 7)
 })
+
+test('practising ASL CUP counts as activity, but an English CUP refresh stays outstanding', () => {
+  // English CUP was added to the refresh list after a long break; the learner then
+  // finished CUP today in the ASL course, whose progress is kept separately.
+  const refresh = { lessonId: 'fingerspell-cup', addedAt: '2026-11-20T09:00:00.000Z' }
+  const state = { ...away.emptyTimeAway(), refresh: [refresh] }
+  const englishProgress = { 'fingerspell-cup': finished('2026-11-01T10:00:00.000Z') }
+  const aslProgress = { 'fingerspell-cup': finished('2026-11-21T10:00:00.000Z') }
+  // Refresh is judged on English progress only, so it stays outstanding.
+  assert.equal(away.pendingRefresh(state, englishProgress).length, 1)
+  assert.equal(away.pendingRefresh(state, aslProgress).length, 0, '(the same run would mend it if it were English)')
+  // The ASL practice day still counts as activity: no days away, but cracked until refreshed.
+  const today = '2026-11-21'
+  const activeDays = ['2026-11-01', today]
+  assert.equal(away.daysBetween(away.lastActiveDay(activeDays), today), 0)
+  assert.equal(away.tabletMood(activeDays, today, away.pendingRefresh(state, englishProgress).length), 'cracked')
+})

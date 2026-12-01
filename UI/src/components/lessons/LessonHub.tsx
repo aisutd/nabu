@@ -7,6 +7,7 @@ import { lessonTileId, searchLessons } from '../../data/lesson_map'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import useTimeAway from '../../hooks/use_time_away'
 import ContinueLesson from '../learner/ContinueLesson'
+import CourseSwitch from '../learner/CourseSwitch'
 import LessonMap from './LessonMap'
 import LessonSearchResults from './LessonSearchResults'
 import NabuPortrait from '../learner/NabuPortrait'
@@ -122,6 +123,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
 
   return (
     <div className="space-y-6 pb-6" onClickCapture={rememberClickedLesson}>
+      <CourseSwitch shown="english" opensList />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div><h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Lessons</h1><p className="mt-2 text-muted-foreground">Meet the words, put them together, and make them your own.</p></div>
         <div className="flex w-full gap-2 sm:w-auto">

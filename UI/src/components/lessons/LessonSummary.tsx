@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lesson } from '../../data/lessons'
-import { lessons } from '../../data/lessons'
+import { courseLessonHref, courseLessons, courseNames } from '../../data/courses'
+import type { CourseId } from '../../data/courses'
 import { lessonSummary } from '../../data/lesson_progress'
 import type { LessonProgress } from '../../data/lesson_progress'
 import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } from '../../data/clay'
@@ -44,13 +45,16 @@ function clayDuration() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-clay')) || 1000
 }
 
-export default function LessonSummary({ lesson, progress, onRestart }: { lesson: Lesson; progress: LessonProgress; onRestart: () => void }) {
+export default function LessonSummary({ lesson, progress, onRestart, course = 'english' }: { lesson: Lesson; progress: LessonProgress; onRestart: () => void; course?: CourseId }) {
   const summary = lessonSummary(progress, lesson)
-  const next = lessons.slice(lessons.findIndex((item) => item.id === lesson.id) + 1).find((item) => item.status === 'ready')
+  // The next lesson in this lesson's own course, at that course's address.
+  const inCourse = courseLessons(course)
+  const next = inCourse.slice(inCourse.findIndex((item) => item.id === lesson.id) + 1).find((item) => item.status === 'ready')
   const [reward] = useState(() => claimClay(lesson.id))
   const balls = useRef<HTMLSpanElement>(null)
   const { reducedMotion } = useLearnerPreferences()
-  const refresh = refreshNote(lesson.id, progress)
+  // Refresh lessons belong to English; finishing the same lesson in ASL doesn't mend them.
+  const refresh = course === 'english' ? refreshNote(lesson.id, progress) : null
 
   // Clay balls pop out of the badge, bounce once, then roll to the counter; its number changes when they land.
   useEffect(() => {
@@ -96,7 +100,7 @@ export default function LessonSummary({ lesson, progress, onRestart }: { lesson:
         </span>
       )}
     </span>
-    <p className="mt-5 text-xs font-bold tracking-widest text-muted-foreground uppercase">English · Lesson complete</p>
+    <p className="mt-5 text-xs font-bold tracking-widest text-muted-foreground uppercase">{courseNames[course]} · Lesson complete</p>
     <h1 className="mt-2 text-3xl">A little practice, a step forward.</h1><p className="mt-3 text-muted-foreground">You finished “{lesson.title}”.</p>
     {refresh === 'needs-refresh' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">This lesson needs a refresh to mend Nabu’s tablet. Choose <strong>Practice again</strong> below and finish it once more.</p>}
     {refresh === 'refreshed' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">Refreshed. Nabu’s tablet is mending.</p>}
@@ -110,8 +114,8 @@ export default function LessonSummary({ lesson, progress, onRestart }: { lesson:
     </dl>
     <p className="mt-4 text-xs text-muted-foreground">Completion records participation in this lesson.</p>
     <div className="mt-7 flex flex-wrap gap-3">
-      {next && <a href={`#/lesson/${next.id}`} className="inline-flex min-h-12 items-center rounded-lg bg-primary px-5 py-3 font-bold text-primary-foreground">Next lesson →</a>}
-      <a href="#/lesson" className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
+      {next && <a href={courseLessonHref(course, next.id)} className="inline-flex min-h-12 items-center rounded-lg bg-primary px-5 py-3 font-bold text-primary-foreground">Next lesson →</a>}
+      <a href={course === 'asl' ? courseLessonHref('asl', '') : '#/lesson'} className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
       <button type="button" onClick={onRestart} className="min-h-12 rounded-lg px-4 py-3 text-sm font-bold text-muted-foreground underline underline-offset-4">Practice again</button>
     </div>
     <p className="mt-4 text-xs text-muted-foreground">Practicing again replaces this lesson’s saved run. Clay you’ve earned stays.</p>
