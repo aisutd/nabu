@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ProgressMap } from '../../data/lesson_progress'
-import { courseLessons } from '../../data/courses'
+import { aslActivityOf, courseLessons } from '../../data/courses'
 import type { ActivityStatus } from '../../data/courses'
 import {
   buildAslCourse, courseCounts, isRequestsUnit, itemDone, itemHref, itemStarted, itemStatus,
@@ -29,7 +29,11 @@ export function AvailabilityBadge({ status }: { status: ActivityStatus }) {
 
 // Kind of activity, in words, so the list never relies on an icon or colour alone.
 function itemKind(item: AslItem): string {
-  if (item.type === 'lesson') return item.lesson.questions.some((question) => question.kind === 'sentence-signing') ? 'Phrase signing' : `Letter lesson · ${item.lesson.questions.length} letters`
+  if (item.type === 'lesson') {
+    const count = item.lesson.questions.length
+    const activity = aslActivityOf(item.lesson)
+    return activity === 'sentence' ? 'Phrase signing' : activity === 'watching' ? `Watch and choose · ${count} videos` : `Letter lesson · ${count} letters`
+  }
   return item.question.kind === 'word-signing' ? 'Word signing' : 'Fingerspelling check'
 }
 

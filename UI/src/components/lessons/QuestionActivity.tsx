@@ -5,6 +5,7 @@ import type { Attempt } from '../../data/lesson_progress'
 import type { SpeakingResult } from '../../api/speaking'
 import SpeakingActivity from '../speaking/SpeakingActivity'
 import LessonPicture from './LessonPicture'
+import SignVideo from './SignVideo'
 import { HandwritingPractice, SigningPractice } from './LetterPractice'
 import NabuAnswerAnimation from '../feedback/NabuAnswerAnimation'
 import SentenceSigning from './SentenceSigning'
@@ -167,6 +168,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
       ) : (
         <section className="rounded-xl border bg-card p-5 shadow-card sm:p-8">
           {question.kind === 'choice' && question.picture && <LessonPicture picture={question.picture} />}
+          {question.kind === 'choice' && question.signVideo && <SignVideo sign={question.signVideo} />}
           <h2 className="text-2xl">{question.prompt}</h2>
           {question.kind === 'choice' && question.context && <p className="mt-4 rounded-lg bg-secondary p-4 text-lg">{question.context}</p>}
           {question.kind === 'choice' ? (

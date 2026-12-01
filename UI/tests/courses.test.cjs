@@ -23,9 +23,9 @@ const finished = (id) => {
   return { cursor: lesson.questions.length, completed: true, attempts: [] }
 }
 
-test('the ASL course reuses the six fingerspelling lessons and adds Happy birthday', () => {
+test('the ASL course reuses the six fingerspelling lessons and adds Happy birthday and a watching lesson', () => {
   const ids = courses.courseLessons('asl').map((lesson) => lesson.id)
-  assert.deepEqual(plain(ids), [...courses.fingerspellingLessonIds, 'asl-happy-birthday'])
+  assert.deepEqual(plain(ids), [...courses.fingerspellingLessonIds, 'asl-happy-birthday', 'asl-watch-requests'])
   for (const id of courses.fingerspellingLessonIds) {
     assert.equal(courses.courseLessons('asl').find((lesson) => lesson.id === id), data.lessons.find((lesson) => lesson.id === id), 'same lesson content')
   }
@@ -93,4 +93,45 @@ test('a proxy that cannot reach the ASL service (502, 504) counts as no answer; 
   assert.equal(courses.isProxyNoAnswer(502), true)
   assert.equal(courses.isProxyNoAnswer(504), true)
   for (const status of [200, 404, 409, 503]) assert.equal(courses.isProxyNoAnswer(status), false, `${status} is the service's own reply`)
+})
+
+// The same file with every sign marked as reviewed, as it will be once the clips arrive.
+function loadReviewed() {
+  const source = fs.readFileSync(path.join(__dirname, '../src/data/courses.ts'), 'utf8')
+  const reviewed = source.replace('export const reviewedSignVideos: string[] = []', "export const reviewedSignVideos: string[] = ['more', 'thank_you']")
+  assert.notEqual(reviewed, source, 'the reviewed list is still declared where this test expects it')
+  const code = ts.transpileModule(reviewed, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const exports = {}
+  vm.runInNewContext(code, { exports, require: (name) => ({ './lessons': data })[name] ?? {} })
+  return exports
+}
+
+test('watching questions are ordinary multiple choice with a clip, and every answer is one of the options', () => {
+  const lesson = courses.watchRequestsLesson
+  assert.equal(courses.aslActivityOf(lesson), 'watching')
+  for (const question of lesson.questions) {
+    assert.equal(question.kind, 'choice')
+    assert.ok(question.signVideo, `${question.id} has a clip`)
+    assert.ok(question.options.some((option) => option.id === question.answer), `${question.id} answer is an option`)
+    assert.equal(courses.signVideoSrc(question.signVideo), `/asl/signs/${question.signVideo}.mp4`)
+  }
+  assert.equal(new Set(lesson.questions.map((question) => question.id)).size, lesson.questions.length, 'question IDs are unique')
+})
+
+test('until its clips are reviewed the watching lesson is coming soon and Continue skips it', () => {
+  assert.deepEqual(plain(courses.reviewedSignVideos), [])
+  assert.equal(courses.watchRequestsLesson.status, 'coming-soon')
+  assert.equal(courses.lessonStatus(courses.watchRequestsLesson, plain(courses.unknownAslAvailability)).usable, 'no')
+  const allElseDone = Object.fromEntries(courses.courseLessons('asl').filter((lesson) => lesson.status === 'ready').map((lesson) => [lesson.id, finished(lesson.id)]))
+  assert.equal(courses.nextAslLesson(allElseDone, () => false), undefined)
+})
+
+test('once reviewed, the watching lesson opens and needs no camera, even with the ASL service down', () => {
+  const reviewed = loadReviewed()
+  assert.equal(reviewed.watchRequestsLesson.status, 'ready')
+  const down = { ...plain(reviewed.unknownAslAvailability), service: 'down' }
+  assert.deepEqual(plain(reviewed.lessonStatus(reviewed.watchRequestsLesson, down)), { usable: 'yes', label: 'Available · no camera needed' })
+  assert.equal(reviewed.lessonStatus(reviewed.happyBirthdayLesson, down).usable, 'no', 'camera activities still need the service')
+  const allElseDone = Object.fromEntries(reviewed.courseLessons('asl').filter((lesson) => lesson.id !== 'asl-watch-requests').map((lesson) => [lesson.id, finished(lesson.id)]))
+  assert.equal(reviewed.nextAvailableAslLesson(allElseDone, down)?.id, 'asl-watch-requests')
 })

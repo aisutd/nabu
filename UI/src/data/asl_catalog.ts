@@ -1,4 +1,4 @@
-import { activityStatus, aslActivityOf, courseLessonHref } from './courses'
+import { activityStatus, aslActivityOf, courseLessonHref, lessonStatus } from './courses'
 import type { ActivityStatus, AslAvailability } from './courses'
 import type { Lesson } from './lessons'
 import type { ProgressMap } from './lesson_progress'
@@ -143,11 +143,12 @@ const lessonTopics: Record<string, RegExp> = {
   'fingerspell-map': /\b(directions?|way|places?)\b/i,
   'fingerspell-tea': /\b(caf[eé]|order\w*|food|drinks?)\b/i,
   'asl-happy-birthday': /\b(birthdays?|celebrat\w*|wishes)\b/i,
+  'asl-watch-requests': /\b(requests?|ask\w*|objects?)\b/i,
 }
 const reviewUnitTitle = /\b(review|mixed)\b/i
 
 export const moreLessonsTitle = 'More practice'
-export const offlineUnitTitles = { letters: 'Letter lessons', signing: 'Sign a phrase' }
+export const offlineUnitTitles = { letters: 'Letter lessons', signing: 'Watch and sign' }
 
 function lessonItem(lesson: Lesson): AslItem {
   return { type: 'lesson', key: `lesson:${lesson.id}`, lesson }
@@ -160,24 +161,27 @@ function practiceItem(question: CatalogQuestion): AslItem {
 // Used when the catalog can't be loaded: the original activities, still fully usable.
 function offlineCourse(lessons: Lesson[]): AslUnit[] {
   const letters = lessons.filter((lesson) => aslActivityOf(lesson) === 'fingerspelling')
-  const signing = lessons.filter((lesson) => aslActivityOf(lesson) === 'sentence')
+  const signing = lessons.filter((lesson) => aslActivityOf(lesson) !== 'fingerspelling')
   return [
     { key: 'offline:letters', title: offlineUnitTitles.letters, fromCatalog: false, items: letters.map(lessonItem) },
     { key: 'offline:signing', title: offlineUnitTitles.signing, fromCatalog: false, items: signing.map(lessonItem) },
   ].filter((unit) => unit.items.length > 0)
 }
 
-// The step an item belongs to inside its unit: letters first, then whole words, then signs.
-export type FlowStepId = 'letters' | 'words' | 'signs'
+// The step an item belongs to inside its unit: letters, whole words, then recognizing a sign
+// by watching it before producing it yourself.
+export type FlowStepId = 'letters' | 'words' | 'watch' | 'signs'
 export const flowStepNames: Record<FlowStepId, string> = {
   letters: 'Warm up letter by letter',
   words: 'Fingerspell whole words',
+  watch: 'Watch and recognize the signs',
   signs: 'Sign the words',
 }
-const flowStepOrder: FlowStepId[] = ['letters', 'words', 'signs']
+const flowStepOrder: FlowStepId[] = ['letters', 'words', 'watch', 'signs']
+const lessonSteps = { fingerspelling: 'letters', watching: 'watch', sentence: 'signs' } as const
 
 export function flowStepOf(item: AslItem): FlowStepId {
-  if (item.type === 'lesson') return aslActivityOf(item.lesson) === 'sentence' ? 'signs' : 'letters'
+  if (item.type === 'lesson') return lessonSteps[aslActivityOf(item.lesson)]
   return item.question.kind === 'word-signing' ? 'signs' : 'words'
 }
 
@@ -273,7 +277,7 @@ export function practiceStatus(question: CatalogQuestion, known: AslAvailability
 }
 
 export function itemStatus(item: AslItem, known: AslAvailability): ActivityStatus {
-  return item.type === 'lesson' ? activityStatus(aslActivityOf(item.lesson), known) : practiceStatus(item.question, known)
+  return item.type === 'lesson' ? lessonStatus(item.lesson, known) : practiceStatus(item.question, known)
 }
 
 // Next item for Continue: a lesson already started comes first, then the first unfinished

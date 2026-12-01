@@ -66,19 +66,19 @@ test('the catalog is read defensively: bad or repeated question IDs are skipped,
   assert.equal(catalog.parseCatalog([]), null)
 })
 
-test('the original lessons join matching units as warm-ups; none are lost; steps go letters, words, signs', () => {
+test('the original lessons join matching units as warm-ups; none are lost; steps go letters, words, watch, signs', () => {
   const course = units()
   assert.deepEqual(plain(course.map((unit) => unit.title)), ['Greetings', 'Names', 'Requests', 'Celebrations', 'Mixed review'], 'no extra unit for the real catalog')
   assert.equal(course.every((unit) => unit.fromCatalog), true)
   assert.deepEqual(plain(keysOf(course[0])), ['lesson:sign-it', 'practice:q-hi'])
   assert.deepEqual(plain(keysOf(course[1])), ['lesson:fingerspell-maya', 'practice:q-name'])
-  assert.deepEqual(plain(keysOf(course[2])), ['lesson:fingerspell-cup', 'practice:q-spell-cup', 'practice:q-spell-cup-again', 'practice:q-sign-cup'])
+  assert.deepEqual(plain(keysOf(course[2])), ['lesson:fingerspell-cup', 'practice:q-spell-cup', 'practice:q-spell-cup-again', 'lesson:asl-watch-requests', 'practice:q-sign-cup'], 'watching comes before signing')
   assert.deepEqual(plain(keysOf(course[3])), ['lesson:asl-happy-birthday', 'practice:q-hb'])
   assert.deepEqual(plain(keysOf(course[4])), ['lesson:fingerspell-day', 'lesson:fingerspell-map', 'lesson:fingerspell-tea', 'practice:q-day'], 'lessons with no unit of their own go to the review')
   const lessonKeys = course.flatMap((unit) => unit.items).filter((item) => item.type === 'lesson').map((item) => item.lesson.id).sort()
   assert.deepEqual(plain(lessonKeys), plain(aslLessons.map((lesson) => lesson.id).sort()), 'every original ASL lesson appears exactly once')
   assert.equal(course[2].items[0].lesson, aslLessons.find((lesson) => lesson.id === 'fingerspell-cup'), 'the same lesson content, not a copy')
-  assert.deepEqual(plain(catalog.unitSteps(course[2]).map((step) => step.name)), ['Warm up letter by letter', 'Fingerspell whole words', 'Sign the words'])
+  assert.deepEqual(plain(catalog.unitSteps(course[2]).map((step) => step.name)), ['Warm up letter by letter', 'Fingerspell whole words', 'Watch and recognize the signs', 'Sign the words'])
   assert.equal(catalog.isRequestsUnit(course[2]), true)
   assert.equal(catalog.isRequestsUnit(course[0]), false)
 })
@@ -182,4 +182,17 @@ test('fingerspelling drafts start with the exercise ID and count letters, not si
   assert.equal(session.getView().announcement, '2 of 3 letters recognized.')
   assert.equal(session.getView().status, 'signing', 'nothing is graded until Verify')
   session.stop()
+})
+
+test('the watching lesson waits for reviewed videos: shown as coming soon, never suggested, never startable', () => {
+  const course = units()
+  const watch = course[2].items.find((item) => item.key === 'lesson:asl-watch-requests')
+  assert.equal(watch.lesson.status, 'coming-soon')
+  assert.deepEqual(plain(catalog.itemStatus(watch, unknown())), { usable: 'no', label: 'Coming soon: videos are being reviewed' })
+  const everythingBeforeDone = checks({
+    lessonRuns: { 'sign-it': finished('sign-it'), 'fingerspell-maya': finished('fingerspell-maya'), 'fingerspell-cup': finished('fingerspell-cup') },
+    practice: { 'q-hi': verified, 'q-name': verified, 'q-spell-cup': verified, 'q-spell-cup-again': verified },
+  })
+  assert.notEqual(catalog.nextAslItem(course, everythingBeforeDone).key, watch.key)
+  assert.equal(catalog.itemAfter(course, 'practice:q-spell-cup-again', everythingBeforeDone)?.key === watch.key, false)
 })
