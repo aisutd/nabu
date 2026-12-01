@@ -81,9 +81,9 @@ The Python requirements cover both pronunciation and handwriting, including thei
 | MediaPipe face landmarker | `pronounciation/models/face_landmarker.task` | Required for mouth analysis; excluded from Git. |
 | MediaPipe face detector | `pronounciation/models/blaze_face_full_range.tflite` | Required for mouth analysis; excluded from Git. |
 | Neural checkpoint | `pronounciation/nabu_multivsr_overnight_b0050.pt` | Included in this repository; select it with the environment variable below. |
-| Demo reference videos | `pronounciation/test_data/video/` | Local data, excluded from Git; obtain separately. |
+| Demo reference videos | `pronounciation/test_data/video/` | The five browser-compatible clips below are included in this repository. |
 
-A fresh clone does **not** supply the ignored MediaPipe assets or reference videos. Obtain the assets from the project/model source and place them at the paths above. Normal multiple-choice and sentence lessons do not need them.
+Obtain the MediaPipe assets separately from the project/model source and place them at the paths above. Normal multiple-choice and sentence lessons do not need them.
 
 The current reference catalog expects these browser-compatible files:
 
