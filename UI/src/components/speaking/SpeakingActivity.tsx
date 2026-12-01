@@ -4,6 +4,7 @@ import type { PracticeWord } from '../../api/pronounciation'
 import type { CaptureMode, SpeakingExercise, SpeakingResult } from '../../api/speaking'
 import { listPracticeWords, mediaUrl } from '../../api/pronounciation'
 import useSpeakingActivity from '../../hooks/use_speaking_activity'
+import ListenControls from './ListenControls'
 import VideoRecorder from '../VideoRecorder'
 import RecordingPreview from './recording_preview'
 import SpeakingResults from './speaking_results'
@@ -99,7 +100,17 @@ function SpeakingSession({
             <h3 className="mb-4 text-lg font-semibold">Watch the example</h3>
             {reference ? <><video key={word} controls playsInline preload="metadata" src={mediaUrl(reference.video_url)}
               className="aspect-video w-full rounded-xl bg-foreground object-contain" aria-label={`Reference for ${word}`} />
-            <p className="mt-3 text-xs text-muted-foreground">{reference.has_audio ? 'Reference example' : referencePlaceholder ? 'Silent video · use Listen to hear the word' : 'Visual demo reference · no audio'}</p></> :
+            <p className="mt-3 text-xs text-muted-foreground">{reference.has_audio ? 'Reference example' : referencePlaceholder || reference.source ? 'Silent video · use Listen to hear the word' : 'Visual demo reference · no audio'}</p>
+            {reference.source === 'confusable-100' && (
+              <>
+                {exerciseId && !reference.has_audio && expectedText && <div className="mt-3"><ListenControls word={expectedText} /></div>}
+                <p className="mt-3 text-xs text-muted-foreground">
+                  From <a className="underline" href="https://huggingface.co/datasets/diddmstjr/confusable-100-lipreading">Confusable-100 Lipreading</a> by diddmstjr, re-encoded for playback.{' '}
+                  <a className="underline" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+                </p>
+              </>
+            )}
+            </> :
               <div className="grid aspect-video place-items-center rounded-xl border border-dashed bg-muted p-4 text-center text-sm text-muted-foreground">
                 {referencePlaceholder}
               </div>}
