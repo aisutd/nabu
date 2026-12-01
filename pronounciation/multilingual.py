@@ -42,6 +42,10 @@ NABU_LANGUAGES = {
                        "val_major and val_minor), so no Hindi visual model can be trained from MultiVSR alone."),
     "es": LanguageInfo("es", "Spanish", True, "es"),
     "fr": LanguageInfo("fr", "French", True, "fr"),
+    "de": LanguageInfo("de", "German", True, "de"),
+    "ja": LanguageInfo("ja", "Japanese", True, "ja"),
+    "zh": LanguageInfo("zh", "Chinese", True, "zh"),
+    "tr": LanguageInfo("tr", "Turkish", True, "tr"),
 }
 
 DEFAULT_LANGUAGE = "en"
