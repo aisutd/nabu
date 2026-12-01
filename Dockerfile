@@ -1,7 +1,9 @@
 # Nabu unified backend (pronunciation, handwriting, ASL) served by Uvicorn.
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+# Learner devices supply frames. No camera device is needed in the container.
+ENV NABU_ASL_CAMERA=browser \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
