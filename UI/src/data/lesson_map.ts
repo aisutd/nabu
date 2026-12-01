@@ -24,9 +24,11 @@ export type MapLesson = { lesson: Lesson; unit: UnitInfo; position: number }
 export type UnitRun = { unit: UnitInfo; continued: boolean; lessons: MapLesson[] }
 export type RankBand = { number: number; name: string; total: number; runs: UnitRun[]; lessonIds: string[] }
 
-function lessonsWithUnits(): MapLesson[] {
+type LessonUnit = { title: string; goal: string; lessons: Lesson[] }
+
+function lessonsWithUnits(units: LessonUnit[] = lessonUnits): MapLesson[] {
   const output: MapLesson[] = []
-  lessonUnits.forEach((unit, index) => {
+  units.forEach((unit, index) => {
     const info = { number: index + 1, title: unit.title, goal: unit.goal }
     for (const lesson of unit.lessons) output.push({ lesson, unit: info, position: output.length + 1 })
   })
@@ -46,12 +48,16 @@ function groupIntoUnitRuns(items: MapLesson[], seenUnits: Set<number>): UnitRun[
   return runs
 }
 
-export function buildLessonMap(): RankBand[] {
-  const all = lessonsWithUnits()
+export function buildLessonMap(units?: LessonUnit[]): RankBand[] {
+  const all = lessonsWithUnits(units)
+  const ranks = units ? englishRanksV1.map(({ name }, index) => ({
+    name,
+    lessonIds: units[index].lessons.map(({ id }) => id),
+  })) : englishRanksV1
   const byId = new Map(all.map((item) => [item.lesson.id, item]))
   const placed = new Set<string>()
   const seenUnits = new Set<number>()
-  const bands: RankBand[] = englishRanksV1.map((rank, index) => {
+  const bands: RankBand[] = ranks.map((rank, index) => {
     // IDs removed from the curriculum are skipped instead of breaking the map.
     const items = rank.lessonIds.flatMap((id) => byId.get(id) ?? [])
     items.forEach((item) => placed.add(item.lesson.id))
@@ -76,7 +82,7 @@ const accessBands = buildLessonMap()
 
 type ProgressLookup = Record<string, LessonProgress | undefined>
 
-function readyLessonsOf(band: RankBand): Lesson[] {
+export function readyLessonsOf(band: RankBand): Lesson[] {
   return band.runs.flatMap((run) => run.lessons.map(({ lesson }) => lesson)).filter((lesson) => lesson.status === 'ready')
 }
 
@@ -89,8 +95,8 @@ function finishedOnce(lessonId: string, progress: ProgressLookup, claimed: Recor
 // Jumping ahead: finishing the top lesson of a rank shows you know that rank, so every lesson
 // below it in the rank counts as passed. Passed lessons pay clay once (see claimPassedLessons)
 // but no run is saved for them: they're worked out each time and stay open to play properly.
-export function passedLessonIds(progress: ProgressLookup, claimed: Record<string, string>): string[] {
-  return accessBands.flatMap((band) => {
+export function passedLessonIds(progress: ProgressLookup, claimed: Record<string, string>, bands = accessBands): string[] {
+  return bands.flatMap((band) => {
     const lessons = readyLessonsOf(band)
     const top = lessons.at(-1)
     if (!top || !finishedOnce(top.id, progress, claimed)) return []
@@ -100,25 +106,25 @@ export function passedLessonIds(progress: ProgressLookup, claimed: Record<string
 }
 
 // Progress as the climb sees it: passed lessons look finished (full of water, ✓), marked `passed`.
-export function withPassedLessons(progress: ProgressLookup, claimed: Record<string, string>): Record<string, LessonProgress> {
+export function withPassedLessons(progress: ProgressLookup, claimed: Record<string, string>, bands = accessBands): Record<string, LessonProgress> {
   const climbed: Record<string, LessonProgress> = {}
   for (const [id, run] of Object.entries(progress)) if (run) climbed[id] = run
-  for (const id of passedLessonIds(progress, claimed)) {
-    const lesson = lessonsWithUnits().find((item) => item.lesson.id === id)?.lesson
-    climbed[id] = { cursor: lesson?.questions.length ?? 0, completed: true, attempts: progress[id]?.attempts ?? [], passed: true }
+  const lengths = new Map(bands.flatMap(readyLessonsOf).map((lesson) => [lesson.id, lesson.questions.length]))
+  for (const id of passedLessonIds(progress, claimed, bands)) {
+    climbed[id] = { cursor: lengths.get(id) ?? 0, completed: true, attempts: progress[id]?.attempts ?? [], passed: true }
   }
   return climbed
 }
 
-export function firstUnfinishedRank(progress: ProgressLookup, claimed: Record<string, string>) {
-  const climbed = withPassedLessons(progress, claimed)
-  return accessBands.find((band) => readyLessonsOf(band).some((lesson) => !finishedOnce(lesson.id, climbed, claimed)))
+export function firstUnfinishedRank(progress: ProgressLookup, claimed: Record<string, string>, bands = accessBands) {
+  const climbed = withPassedLessons(progress, claimed, bands)
+  return bands.find((band) => readyLessonsOf(band).some((lesson) => !finishedOnce(lesson.id, climbed, claimed)))
 }
 
-export function rankPrerequisite(lessonId: string, unfinished: RankBand | undefined) {
+export function rankPrerequisite(lessonId: string, unfinished: RankBand | undefined, bands = accessBands) {
   if (!unfinished) return undefined
-  const index = accessBands.findIndex((band) => band.lessonIds.includes(lessonId))
-  return index >= unfinished.number ? accessBands[index - 1] : undefined
+  const index = bands.findIndex((band) => band.lessonIds.includes(lessonId))
+  return index >= unfinished.number ? bands[index - 1] : undefined
 }
 
 // Shared by the tile (its id) and the hub (to scroll back to it).
@@ -144,10 +150,11 @@ function plainText(text: string): string {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 }
 
-export function searchLessons(query: string): MapLesson[] {
+export function searchLessons(query: string, bands?: RankBand[]): MapLesson[] {
   const words = plainText(query.trim())
   if (!words) return []
-  return lessonsWithUnits().filter(({ lesson, unit }) =>
+  const items = bands ? bands.flatMap((band) => band.runs.flatMap((run) => run.lessons)) : lessonsWithUnits()
+  return items.filter(({ lesson, unit }) =>
     plainText(`${unit.title} ${lesson.title} ${lesson.description} ${lesson.category}`).includes(words),
   )
 }

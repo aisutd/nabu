@@ -7,6 +7,7 @@ import { buildAslCourse, itemAfter, itemHref, itemTitle, readPracticeProgress } 
 import useAslAvailability from '../../hooks/use_asl_availability'
 import useAslCatalog from '../../hooks/use_asl_catalog'
 import type { LessonProgress } from '../../data/lesson_progress'
+import { courseClaims, rankedBands } from '../../data/course_ranks'
 import { passedLessonIds, rankPrerequisite } from '../../data/lesson_map'
 import type { RankBand } from '../../data/lesson_map'
 import { announceClayChange, claimLesson, claimPassedLessons, clayBalance, readLedger, saveLedger } from '../../data/clay'
@@ -30,10 +31,9 @@ function claimClay(lessonId: string, course: CourseId): Reward {
   const before = readLedger()
   const now = new Date()
   const finished = claimLesson(before, lessonId, now, course)
-  // An English rank's top lesson passes the lessons below it; they pay now too. Passed lessons
-  // are found from the ledger alone, and anything already paid is skipped.
-  const jump = course === 'english'
-    ? claimPassedLessons(finished.ledger, passedLessonIds({}, finished.ledger.claimed), now)
+  // Completing a checkpoint also awards clay for the earlier lessons in the same rank.
+  const jump = course !== 'asl'
+    ? claimPassedLessons(finished.ledger, passedLessonIds({}, courseClaims(course, finished.ledger.claimed), rankedBands[course]), now, course)
     : { ledger: finished.ledger, earned: 0, count: 0 }
   const { ledger } = jump
   const reward = { earned: finished.earned + jump.earned, balance: clayBalance(ledger), saved: ledger === before || saveLedger(ledger), passed: jump.count }
@@ -84,7 +84,7 @@ type SummaryProps = {
   lesson: Lesson
   progress: LessonProgress
   completion: Completion | null
-  // English's first rank with unfinished lessons; later ranks are locked. Unset for ASL.
+  // First rank with unfinished lessons. Unset for ASL.
   unfinished?: RankBand
   onRestart: () => void
   course?: CourseId
@@ -95,7 +95,7 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
   // The next lesson in this lesson's own course, at that course's address, skipping locked ranks.
   const inCourse = courseLessons(course)
   const next = inCourse.slice(inCourse.findIndex((item) => item.id === lesson.id) + 1)
-    .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished))
+    .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished, course === 'asl' ? undefined : rankedBands[course]))
   const [reward] = useState(() => claimClay(lesson.id, course))
   const balls = useRef<HTMLSpanElement>(null)
   const [cheerFinished, setCheerFinished] = useState(false)
@@ -172,7 +172,7 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
     <p className="mt-4 text-xs text-muted-foreground">Completion records participation in this lesson.</p>
     <div className="mt-7 flex flex-wrap gap-3">
       {course === 'asl' ? <AslNextLink lessonId={lesson.id} /> : next && <a href={courseLessonHref(course, next.id)} className={nextLinkLook}>Next lesson →</a>}
-      <a href={course === 'asl' ? courseLessonHref('asl', '') : '#/lesson'} className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
+      <a href={courseLessonHref(course, '')} className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
       <button type="button" onClick={onRestart} className="min-h-12 rounded-lg px-4 py-3 text-sm font-bold text-muted-foreground underline underline-offset-4">Practice again</button>
     </div>
     <p className="mt-4 text-xs text-muted-foreground">Practicing again replaces this lesson’s saved run. Clay you’ve earned stays.</p>

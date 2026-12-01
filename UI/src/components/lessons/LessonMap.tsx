@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ProgressMap } from '../../data/lesson_progress'
-import { bandCompletedCount, buildLessonMap, climbLayout, climbSpacing, englishRanksV1, firstUnfinishedRank, rankPrerequisite, tierAt } from '../../data/lesson_map'
-import { readLedger } from '../../data/clay'
+import { bandCompletedCount, climbLayout, climbSpacing, englishRanksV1, rankPrerequisite, tierAt } from '../../data/lesson_map'
+import type { RankBand } from '../../data/lesson_map'
+import { courseLessonHref } from '../../data/courses'
+import type { SpokenCourse } from '../../data/courses'
+import { rankedBands } from '../../data/course_ranks'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import LessonTile from './LessonTile'
 import RankBanner from './RankBanner'
 
-// The curriculum is fixed while the app runs, so the bands are built once.
-const bands = buildLessonMap()
-const lessonTotal = bands.reduce((sum, band) => sum + band.total, 0)
 const kilnCount = englishRanksV1.length
 // The background moves at most 60% of the way to the next tier's colour, so each tier keeps its own look.
 const maxBlendPercent = 60
@@ -79,11 +79,13 @@ function kilnNumber(tier: number) {
   return Math.min(tier, kilnCount - 1) + 1
 }
 
-type Props = { progress: ProgressMap; recommendedId?: string; rankSound: boolean }
+type Props = { course: SpokenCourse; unfinished?: RankBand; progress: ProgressMap; recommendedId?: string; rankSound: boolean }
 
-export default function LessonMap({ progress, recommendedId, rankSound }: Props) {
+export default function LessonMap({ course, unfinished, progress, recommendedId, rankSound }: Props) {
   const systemReducedMotion = useMediaQuery(reducedMotionQuery)
   const reducedMotion = useLearnerPreferences().reducedMotion || systemReducedMotion
+  const bands = rankedBands[course]
+  const lessonTotal = bands.reduce((sum, band) => sum + band.total, 0)
   const layout = climbLayout(bands)
   const scroller = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
@@ -91,7 +93,6 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
   // The current lesson's card starts open, so "what's next" never needs a hover.
   const [openId, setOpenId] = useState<string | null>(recommendedId ?? null)
   const completedTotal = bands.reduce((sum, band) => sum + bandCompletedCount(band, progress), 0)
-  const unfinished = firstUnfinishedRank(progress, readLedger().claimed)
   const activeBand = layout.tiers[tierIndex].band
   // Newly passed tiles, lowest first: each one's turn in the rising water.
   const [fillOrders] = useState(() => {
@@ -200,7 +201,7 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
             })}
           </svg>
           {bands.map((band) => {
-            const lockedBy = rankPrerequisite(band.lessonIds[0], unfinished)?.name
+            const lockedBy = rankPrerequisite(band.lessonIds[0], unfinished, bands)?.name
             return (
               <section key={band.name} aria-labelledby={`rank-${band.number}`}>
                 <h2 id={`rank-${band.number}`} className="sr-only">{band.name}{band.number <= kilnCount ? `, rank ${band.number} of ${kilnCount}` : ''}, {lockedBy ? `locked until you complete ${lockedBy}` : `${bandCompletedCount(band, progress)} of ${band.total} complete`}</h2>
@@ -218,7 +219,7 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
                           const tile = tileByLesson.get(item.lesson.id)
                           if (!tile) return null
                           return (
-                            <LessonTile key={item.lesson.id} tile={tile} progress={progress[item.lesson.id]} current={!lockedBy && item.lesson.id === recommendedId} lockedBy={lockedBy}
+                            <LessonTile key={item.lesson.id} tile={tile} href={courseLessonHref(course, item.lesson.id)} progress={progress[item.lesson.id]} current={!lockedBy && item.lesson.id === recommendedId} lockedBy={lockedBy}
                               open={openId === item.lesson.id} onOpen={setOpenId} onLeave={leaveTile} onClose={() => setOpenId(null)}
                               fillOrder={reducedMotion ? undefined : fillOrders.get(item.lesson.id)} />
                           )

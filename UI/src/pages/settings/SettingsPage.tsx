@@ -76,7 +76,13 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6 pb-6">
-      <header><h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Settings</h1><p className="mt-2 text-muted-foreground">Manage your preferences and find help.</p></header>
+      <header>
+        <a href="#/profile" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground">
+          <span aria-hidden="true">←</span> Back to profile
+        </a>
+        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Settings</h1>
+        <p className="mt-2 text-muted-foreground">Manage your preferences and find help.</p>
+      </header>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)]">
         <nav aria-label="Settings sections" className="grid gap-1 rounded-xl border bg-card p-2 shadow-card sm:grid-cols-3 lg:grid-cols-1">
           {sections.map(({ id, title, symbol }) => <button key={id} type="button" aria-current={selected === id ? 'true' : undefined}

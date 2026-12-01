@@ -17,6 +17,8 @@ const data = load('lessons.ts')
 const courses = load('courses.ts', { './lessons': data })
 const progress = load('lesson_progress.ts', { './lessons': data })
 const clay = load('clay.ts')
+const lessonMap = load('lesson_map.ts', { './lessons': data })
+const courseRanks = load('course_ranks.ts', { './courses': courses, './lesson_map': lessonMap })
 const plain = (value) => JSON.parse(JSON.stringify(value))
 const finished = (id) => {
   const lesson = courses.courseLessons('asl').find((item) => item.id === id) ?? data.lessons.find((item) => item.id === id)
@@ -46,6 +48,39 @@ test('lesson addresses: English unchanged, ASL under asl/', () => {
   assert.deepEqual(plain(courses.parseLessonRoute('asl/fingerspell-cup')), { course: 'asl', lessonId: 'fingerspell-cup' })
   assert.deepEqual(plain(courses.parseLessonRoute('asl')), { course: 'asl', lessonId: '' })
   assert.deepEqual(plain(courses.parseLessonRoute('')), { course: null, lessonId: '' })
+})
+
+test('Spanish and French lesson links round-trip with isolated progress', () => {
+  for (const course of ['spanish', 'french']) {
+    const lesson = courses.courseLessons(course).find(({ id }) => id === `${course}-greetings`)
+    const href = courses.courseLessonHref(course, lesson.id)
+    assert.deepEqual(plain(courses.parseLessonRoute(href.slice('#/lesson/'.length))), { course, lessonId: lesson.id })
+    assert.notEqual(courses.courseProgressKeys[course], courses.courseProgressKeys.english)
+    assert.ok(lesson.questions.every((question) => question.kind === 'speaking'))
+  }
+  assert.notEqual(courses.courseProgressKeys.spanish, courses.courseProgressKeys.french)
+})
+
+test('Spanish and French share the ranked climb and keep rank progress independent', () => {
+  const ledger = clay.emptyLedger()
+  const now = new Date('2026-12-01T18:00:00Z')
+  for (const course of ['spanish', 'french']) {
+    const bands = courseRanks.rankedBands[course]
+    assert.deepEqual(plain(bands.map(({ name }) => name)), plain(lessonMap.englishRanksV1.map(({ name }) => name)))
+    assert.deepEqual(plain(bands.flatMap(({ lessonIds }) => lessonIds)), plain(courses.courseLessons(course).map(({ id }) => id)))
+    assert.ok(courses.courseLessons(course).every(({ questions }) => questions.every(({ kind }) => kind !== 'handwriting')))
+    const [first, second] = bands
+    const checkpoint = first.lessonIds.at(-1)
+    const firstUnfinished = lessonMap.firstUnfinishedRank({}, {}, bands)
+    assert.equal(lessonMap.rankPrerequisite(second.lessonIds[0], firstUnfinished, bands)?.name, first.name)
+    const { ledger: finished } = clay.claimLesson(ledger, checkpoint, now, course)
+    const ownClaims = courseRanks.courseClaims(course, finished.claimed)
+    assert.equal(lessonMap.firstUnfinishedRank({}, ownClaims, bands).name, second.name)
+    assert.deepEqual(plain(lessonMap.passedLessonIds({}, ownClaims, bands)), plain(first.lessonIds.slice(0, -1)))
+    assert.equal(courseRanks.nextRankedLesson(course, {}, finished.claimed).id, second.lessonIds[0])
+    const other = course === 'spanish' ? 'french' : 'spanish'
+    assert.deepEqual(plain(courseRanks.courseClaims(other, finished.claimed)), {})
+  }
 })
 
 test('progress is read per course: an ASL-only lesson is dropped from English, kept in ASL', () => {

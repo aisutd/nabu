@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from .learner_feedback import learner_feedback
 from ..analysis.transcribe import check
+from ..multilingual import DEFAULT_LANGUAGE, language_info
 from ..analysis.video_input import prepare_wav
 
 speech_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="speaking-speech")
@@ -46,10 +47,21 @@ EXERCISES.update({
 })
 
 
+for language, phrases in (
+    ("es", {"hello": "Hola", "thank-you": "Gracias", "goodbye": "Adiós"}),
+    ("fr", {"hello": "Bonjour", "thank-you": "Merci", "goodbye": "Au revoir"}),
+):
+    EXERCISES.update({
+        f"{language}-{key}": {"expected_text": phrase, "language": language, "capture": "audio", "reference_word": None}
+        for key, phrase in phrases.items()
+    })
+
+
 class SpeakingRequest(BaseModel):
     recording_id: UUID
     exercise_id: str | None = Field(default=None, max_length=100)
     expected_text: str | None = Field(default=None, max_length=500)
+    language: str | None = Field(default=None, max_length=16)
 
 
 def resolve_task(body):
@@ -58,9 +70,10 @@ def resolve_task(body):
         if exercise is None:
             raise HTTPException(404, "Speaking exercise not found")
         # The server's answer wins over any expected_text supplied by the browser.
-        return exercise["expected_text"], exercise.get("reference_word")
+        return exercise["expected_text"], exercise.get("reference_word"), exercise.get("language", DEFAULT_LANGUAGE)
     expected = (body.expected_text or "").strip() or None
-    return expected, expected.lower() if expected and len(expected.split()) == 1 else None
+    reference = expected.lower() if expected and len(expected.split()) == 1 else None
+    return expected, reference, None
 
 
 def stage_reference(data_dir: Path, reference: Path):
@@ -122,11 +135,20 @@ def create_speaking_handlers(data_dir, reference_dir, reference_files, upload_vi
         return {"id": str(recording_id), "media_url": f"/media/{destination.name}", "capture": capture}
 
     def review(body: SpeakingRequest):
-        expected, reference_word = resolve_task(body)
+        expected, reference_word, exercise_language = resolve_task(body)
+        try:
+            language = language_info(body.language if body.language is not None else (exercise_language or DEFAULT_LANGUAGE)).code
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        if exercise_language is not None and language != exercise_language:
+            raise HTTPException(422, "The selected language does not match this exercise.")
         source = source_path(body.recording_id)
         def recognize():
             wav = source if source.suffix == ".wav" else Path(prepare_wav(str(source), str(source.with_suffix('.speech.wav'))))
-            heard, match = check(wav, expected or "")
+            if language == DEFAULT_LANGUAGE:
+                heard, match = check(wav, expected or "")
+            else:
+                heard, match = check(wav, expected or "", language)
             return {"heard": heard, "expected": expected, "match": match if expected else None}
 
         speech_job = speech_worker.submit(recognize)
@@ -135,7 +157,7 @@ def create_speaking_handlers(data_dir, reference_dir, reference_files, upload_vi
         errors = {}
         checks = {"speech": {"status": "failed"}, "mouth": {"status": "skipped"}, "neural": {"status": "skipped"}}
 
-        filename = reference_files.get(reference_word)
+        filename = reference_files.get(reference_word) if language == DEFAULT_LANGUAGE else None
         reference = reference_dir / filename if filename else None
         if source.suffix != ".mp4":
             reason = "Audio-only activity; mouth analysis needs video."

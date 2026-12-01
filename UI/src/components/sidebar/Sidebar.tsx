@@ -60,6 +60,9 @@ function LessonSkills({ currentPage, onNavigate }: Pick<Props, 'currentPage' | '
         {lessonSubItems(shownCourse, currentPage).map((item) => (
           <li key={item.id}><SidebarItem item={item} active={currentPage === item.id} onNavigate={onNavigate} nested /></li>
         ))}
+        {(shownCourse === 'spanish' || shownCourse === 'french') && (
+          <li className="px-3 pb-2 text-xs font-semibold text-muted-foreground">More coming soon</li>
+        )}
       </ul>
     </div>
   )
