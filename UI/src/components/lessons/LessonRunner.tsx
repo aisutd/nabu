@@ -24,7 +24,8 @@ export default function LessonRunner({ lesson, store }: { lesson: Lesson; store:
       const repaired = !!refresh && isMended(refresh, run)
       const after = firstUnfinishedRank({ ...store.progress, [lesson.id]: run }, claimed)
       const rank = unfinished && after && after.number > unfinished.number ? after.name : undefined
-      setCompletion({ repaired, rank })
+      const cheer = lesson.questions.some(({ kind }) => kind === 'choice' || kind === 'sentence' || kind === 'text')
+      setCompletion({ repaired, rank, cheer })
     }
     window.scrollTo({ top: 0, behavior: 'instant' })
   }

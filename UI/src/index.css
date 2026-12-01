@@ -200,6 +200,11 @@
 }
 
 /* Failure animation: Nabu splats into the screen, falls, then sits dazed with stars circling his head (~4.6s). */
+.nabu-hat {
+  transform-box: view-box;
+  transform-origin: 54% 30%;
+}
+
 .nabu-cheer {
   --cheer-duration: 1.2s;
   position: fixed;
@@ -220,6 +225,14 @@
 .nabu-cheer__portrait {
   transform-origin: center 82%;
   animation: nabu-cheer-hop var(--cheer-duration) both;
+}
+
+.nabu-cheer .nabu-hat { animation: nabu-cheer-hat var(--cheer-duration) both; }
+
+@keyframes nabu-cheer-hat {
+  0%, 44%, 78%, 100% { transform: none; }
+  56% { transform: translateY(-3%) rotate(-7deg); }
+  68% { transform: translateY(1%) rotate(4deg); }
 }
 
 .nabu-cheer__portrait .nabu-portrait__mouth {
@@ -352,6 +365,28 @@
   82% { transform: translateY(-5%); }
 }
 
+.nabu-cheer--recovery .nabu-hat { animation-name: nabu-recovery-hat; }
+
+@keyframes nabu-recovery-hat {
+  0%, 57% { transform: translateX(-2%) rotate(-24deg); }
+  65% { transform: translateY(-2%) rotate(5deg); }
+  73%, 100% { transform: none; }
+}
+
+.nabu-cheer__hat-mitt {
+  opacity: 0;
+  fill: var(--kiln-2);
+  stroke: var(--kiln-5);
+  stroke-width: 10px;
+  animation: nabu-recovery-hat-mitt var(--cheer-duration) both;
+}
+
+@keyframes nabu-recovery-hat-mitt {
+  0%, 51%, 76%, 100% { opacity: 0; transform: translate(-80px, 180px); }
+  58% { opacity: 1; transform: translate(-15px, -65px); }
+  66% { opacity: 1; transform: none; }
+}
+
 @keyframes nabu-recovery-normal {
   0%, 55% { opacity: 0; }
   63%, 100% { opacity: 1; }
@@ -400,7 +435,8 @@
   .nabu-cheer__portrait .nabu-portrait__mouth, .nabu-cheer__grin,
   .nabu-cheer--recovery .nabu-cheer__portrait, .nabu-cheer--recovery .nabu-portrait__eyes,
   .nabu-cheer--recovery .nabu-portrait__mouth, .nabu-cheer--recovery .nabu-cheer__grin { animation: none; }
-  .nabu-cheer__star, .nabu-cheer__trophy, .nabu-cheer__swat, .nabu-cheer__dazed, .nabu-cheer__ring { display: none; }
+  .nabu-cheer .nabu-hat { animation: none; }
+  .nabu-cheer__hat-mitt, .nabu-cheer__star, .nabu-cheer__trophy, .nabu-cheer__swat, .nabu-cheer__dazed, .nabu-cheer__ring { display: none; }
 }
 
 .nabu-fail {
@@ -474,8 +510,21 @@
   display: block;
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 
+.nabu-fail .nabu-hat { animation: nabu-fail-hat 4.6s linear both; }
+
+@keyframes nabu-fail-hat {
+  0%, 7.6% { transform: none; }
+  16% { transform: translate(23%, -24%) rotate(86deg); animation-timing-function: ease-in; }
+  32% { transform: translate(30%, 15%) rotate(180deg); }
+  43.5% { transform: translate(19%, 28%) rotate(290deg); animation-timing-function: ease-out; }
+  48% { transform: translate(7%, -12%) rotate(340deg); animation-timing-function: ease-in; }
+  52% { transform: translate(4%, 2%) rotate(384deg); }
+  56% { transform: translate(4%, -3%) rotate(373deg); }
+  60%, 100% { transform: translate(4%, 1%) rotate(380deg); }
+}
 
 /* Normal face until the splat (0.35s), then dazed. */
 .nabu-fail__face-happy { opacity: 0; animation: nabu-fail-happy 4.6s linear forwards; }
@@ -626,7 +675,7 @@
 @media (prefers-reduced-motion: reduce) {
   .nabu-fail__body { animation: nabu-fail-fade 1.5s ease forwards; }
   .nabu-fail__squash, .nabu-fail__flash, .nabu-fail__face-happy, .nabu-fail__face-dazed, .nabu-fail__star-y, .nabu-fail__star-x { animation: none; }
-  .nabu-fail__star { animation: none; }
+  .nabu-fail__star, .nabu-fail .nabu-hat { animation: none; }
   .nabu-fail { animation: none; }
   .nabu-fail__crack { display: none; }
 }

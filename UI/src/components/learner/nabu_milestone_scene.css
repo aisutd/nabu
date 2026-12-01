@@ -28,6 +28,11 @@
   --scene-delay: var(--scene-time);
 }
 
+/* Start the climb with the rank overlay when it follows tablet repair. */
+.nabu-scene-overlay--repair + .nabu-scene-overlay--rank .nabu-scene * {
+  animation-delay: var(--scene-delay);
+}
+
 .nabu-scene-overlay .nabu-scene {
   width: min(80vmin, 32rem);
   height: auto;
@@ -35,7 +40,6 @@
   container-type: inline-size;
 }
 
-.nabu-scene-overlay .nabu-scene * { animation-delay: var(--scene-delay); }
 .nabu-scene-overlay .nabu-scene__tablet,
 .nabu-scene-overlay .nabu-scene__banner { bottom: 2.5cqw; }
 .nabu-scene-overlay .nabu-scene__banner { font-size: clamp(1rem, 6cqw, 2rem); }
@@ -296,11 +300,11 @@
 }
 
 @keyframes nabu-rank-climb {
-  0% { transform: translate(64%, 31%) rotate(21deg) scale(0.78); opacity: 0; }
-  13% { opacity: 1; }
-  26% { transform: translate(55%, 5%) rotate(-13deg) scale(0.88); }
-  38% { transform: translate(60%, 21%) rotate(18deg) scale(0.83); }
-  46% { transform: translate(55%, 12%) rotate(-7deg) scale(0.92, 1.04); }
+  0%, 10% { transform: translate(72%, 67%) rotate(21deg) scale(0.78); opacity: 0; }
+  18% { transform: translate(64%, 56%) rotate(18deg) scale(0.82); opacity: 1; }
+  27% { transform: translate(58%, 35%) rotate(-12deg) scale(0.88); }
+  38% { transform: translate(62%, 44%) rotate(14deg) scale(0.86); }
+  46% { transform: translate(53%, 18%) rotate(-7deg) scale(0.92, 1.04); }
   55% { transform: translate(41%, -14%) rotate(-14deg) scale(0.94); }
   68% { transform: translate(4%, -9%) rotate(8deg); }
   77% { transform: translateY(-8%) rotate(-9deg); }
@@ -420,6 +424,16 @@
   transform-box: fill-box;
   transform-origin: center;
   animation: nabu-return-cough var(--scene-time) both;
+}
+
+.nabu-scene--return .nabu-hat { animation: nabu-return-hat var(--scene-time) both; }
+
+@keyframes nabu-return-hat {
+  0%, 44%, 65%, 100% { transform: none; }
+  48% { transform: translateY(-4%) rotate(12deg); }
+  53% { transform: rotate(-8deg); }
+  57% { transform: translateY(-3%) rotate(9deg); }
+  61% { transform: rotate(-5deg); }
 }
 
 @keyframes nabu-return-cough {
