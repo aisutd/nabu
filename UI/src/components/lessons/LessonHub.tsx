@@ -4,7 +4,8 @@ import { lessons, unitWords } from '../../data/lessons'
 import type { Lesson } from '../../data/lessons'
 import type { ProgressMap } from '../../data/lesson_progress'
 import { learningDashboard, lessonHref } from '../../data/learner_dashboard'
-import { lessonTileId, searchLessons } from '../../data/lesson_map'
+import { lessonTileId, searchLessons, withPassedLessons } from '../../data/lesson_map'
+import { readLedger } from '../../data/clay'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import useTimeAway from '../../hooks/use_time_away'
 import CourseSwitch from '../learner/CourseSwitch'
@@ -169,7 +170,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
       ) : <div className="lg:hidden"><AllCompleteCard /></div>)}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2.5fr)_minmax(14rem,1fr)]">
-        <div>{query ? <LessonSearchResults results={results} progress={progress} /> : <LessonMap progress={progress} recommendedId={next?.id} rankSound={rankSound} />}</div>
+        <div>{query ? <LessonSearchResults results={results} progress={progress} /> : <LessonMap progress={withPassedLessons(progress, readLedger().claimed)} recommendedId={next?.id} rankSound={rankSound} />}</div>
         <aside className="grid gap-4 lg:sticky lg:top-6">
           <div className="hidden gap-4 lg:grid">
             {next ? <NextLessonCard lesson={next} cursor={nextCursor} refreshing={refreshing} /> : <AllCompleteCard />}

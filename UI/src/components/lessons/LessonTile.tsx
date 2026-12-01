@@ -10,6 +10,7 @@ const progressNotes: Record<TileStatus['kind'], string> = { start: 'Not started 
 
 // "Resume · 2 of 5" already says the action on the button, so the card shows only "2 of 5 done".
 function progressNote(status: TileStatus) {
+  if (status.label.startsWith('Passed')) return 'Passed by jumping ahead'
   if (status.kind !== 'resume') return progressNotes[status.kind]
   return `${status.label.split(' · ')[1]} done`
 }
@@ -23,9 +24,11 @@ type Props = {
   onOpen: (lessonId: string) => void
   onLeave: (lessonId: string) => void
   onClose: () => void
+  // Set once, just after jumping ahead: this tile's place in the water's rise up the climb.
+  fillOrder?: number
 }
 
-export default function LessonTile({ tile, progress, current, lockedBy, open, onOpen, onLeave, onClose }: Props) {
+export default function LessonTile({ tile, progress, current, lockedBy, open, onOpen, onLeave, onClose, fillOrder }: Props) {
   const { lesson, unit, position } = tile.item
   const status = tileStatus(lesson, progress)
   const tileId = lessonTileId(lesson.id)
@@ -60,7 +63,8 @@ export default function LessonTile({ tile, progress, current, lockedBy, open, on
         style={{ width: tileSize, height: tileSize }}
         // The cream ring inside the red outline keeps focus visible on every kiln band.
         className={`relative grid place-items-center overflow-hidden rounded-xl border-2 shadow-card focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-action focus-visible:ring-4 focus-visible:ring-card ${lockedBy ? 'border-kiln-6 bg-secondary text-muted-foreground' : current ? 'border-action bg-card ring-4 ring-action/30' : status.kind === 'start' ? 'border-dashed border-kiln-6 bg-card' : 'border-kiln-6 bg-card'}`}>
-        {!lockedBy && status.fill > 0 && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 border-t-2 border-water-surface bg-water" style={{ height: `${status.fill * 100}%` }} />}
+        {!lockedBy && status.fill > 0 && <span aria-hidden="true" className={`absolute inset-x-0 bottom-0 border-t-2 border-water-surface bg-water ${fillOrder === undefined ? '' : 'tile-fill-rise'}`}
+          style={{ height: `${status.fill * 100}%`, ...(fillOrder === undefined ? {} : { '--fill-order': fillOrder } as CSSProperties) }} />}
         <span aria-hidden="true" className="relative font-heading text-xl font-semibold">{lockedBy ? '🔒' : status.kind === 'completed' ? '✓' : position}</span>
         <span className="sr-only">Lesson {position}: {lesson.title}, {lockedBy ? 'Locked' : status.label}{current ? ', recommended next' : ''}</span>
       </button>

@@ -67,3 +67,14 @@ test('a shared lesson pays once and only an English finish counts toward English
   assert.equal(clay.clayBalance(english.ledger), clay.ballsPerLesson)
   assert.equal(clay.claimLesson(english.ledger, id, now, 'asl').earned, 0)
 })
+
+test('jumping ahead pays each passed lesson once, skipping lessons that already paid', () => {
+  const start = { claimed: { top: '2026-11-28', 'already-done': '2026-11-28' }, spent: 0, backfilled: true }
+  const first = clay.claimPassedLessons(start, ['one', 'two', 'already-done'], now)
+  assert.equal(first.earned, 2 * clay.ballsPerLesson)
+  assert.equal(first.count, 2)
+  assert.equal(clay.clayBalance(first.ledger), 4 * clay.ballsPerLesson)
+  const again = clay.claimPassedLessons(first.ledger, ['one', 'two', 'already-done'], now)
+  assert.equal(again.earned, 0, 'a replay or second visit pays nothing more')
+  assert.equal(again.count, 0)
+})

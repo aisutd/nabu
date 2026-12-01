@@ -14,6 +14,22 @@ const kilnCount = englishRanksV1.length
 const maxBlendPercent = 60
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 
+// Passed tiles whose water has already risen, so the fill plays once per lesson, not every visit.
+const fillShownKey = 'nabu.passed-fill-shown.v1'
+
+function readFillShown(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(fillShownKey) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function saveFillShown(ids: string[]) {
+  try { localStorage.setItem(fillShownKey, JSON.stringify(ids)) } catch { /* it plays again next visit */ }
+}
+
 // A short, quiet knock from the brand kit demo: a falling low tone plus a muffled tap.
 // Higher ranks knock a little higher. Only ever played after the learner turns the sound on.
 let audio: AudioContext | null = null
@@ -77,6 +93,15 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
   const completedTotal = bands.reduce((sum, band) => sum + bandCompletedCount(band, progress), 0)
   const unfinished = firstUnfinishedRank(progress, readLedger().claimed)
   const activeBand = layout.tiers[tierIndex].band
+  // Newly passed tiles, lowest first: each one's turn in the rising water.
+  const [fillOrders] = useState(() => {
+    const shown = new Set(readFillShown())
+    const fresh = layout.tiles.map((tile) => tile.item.lesson.id).filter((id) => progress[id]?.passed && !shown.has(id))
+    return new Map(fresh.map((id, order) => [id, order]))
+  })
+  useEffect(() => {
+    if (fillOrders.size) saveFillShown([...new Set([...readFillShown(), ...fillOrders.keys()])])
+  }, [fillOrders])
 
   // Use the middle of the view except near the top, where a short final rank can sit above it.
   const updateClimb = useCallback(() => {
@@ -194,7 +219,8 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
                           if (!tile) return null
                           return (
                             <LessonTile key={item.lesson.id} tile={tile} progress={progress[item.lesson.id]} current={!lockedBy && item.lesson.id === recommendedId} lockedBy={lockedBy}
-                              open={openId === item.lesson.id} onOpen={setOpenId} onLeave={leaveTile} onClose={() => setOpenId(null)} />
+                              open={openId === item.lesson.id} onOpen={setOpenId} onLeave={leaveTile} onClose={() => setOpenId(null)}
+                              fillOrder={reducedMotion ? undefined : fillOrders.get(item.lesson.id)} />
                           )
                         })}
                       </ol>
