@@ -5,6 +5,7 @@ import eyesUrl from '../../assets/Nabu - Eyes.png'
 import mouthUrl from '../../assets/Nabu - mouth.png'
 import starUrl from '../../assets/Star.png'
 import NabuDazedFace from '../learner/NabuDazedFace'
+import NabuHat from '../learner/NabuHat'
 
 const STAR_COUNT = 3
 
@@ -79,6 +80,7 @@ function DazedNabu() {
         <image href={mouthUrl} width="1000" height="1000" />
       </g>
       <NabuDazedFace className="nabu-fail__face-dazed" />
+      <NabuHat />
     </svg>
   )
 }

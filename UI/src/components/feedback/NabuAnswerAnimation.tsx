@@ -14,9 +14,10 @@ export default function NabuAnswerAnimation({ correct, recovered, onDone }: Prop
     }}>
       <div className="nabu-cheer__scene">
         <span className="nabu-cheer__ring" />
-        <NabuPortrait className="nabu-cheer__portrait relative size-full" expression={
+        <NabuPortrait withHat className="nabu-cheer__portrait relative size-full" expression={
           <svg className="absolute inset-0 size-full" viewBox="0 0 1000 1000">
             {recovered && <NabuDazedFace className="nabu-cheer__dazed" />}
+            {recovered && <ellipse className="nabu-cheer__hat-mitt" cx="322" cy="286" rx="52" ry="62" />}
             <g className="nabu-cheer__grin">
               <path d="M440 617 Q532 650 624 617 C610 730 454 730 440 617Z" fill="#542b22" />
               <path d="M451 625 Q532 653 613 625 Q603 652 532 656 Q461 652 451 625Z" fill="#fff4e0" />

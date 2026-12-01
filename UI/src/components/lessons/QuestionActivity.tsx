@@ -71,7 +71,10 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
 
   function submitAnswer(next: Attempt) {
     const correct = canContinueQuestion(question, next)
-    setFeedbackPlay({ correct, recovered: correct && missed.current, id: Date.now() })
+    const recovered = correct && missed.current
+    if (!correct || recovered || !knowledgeQuestion) {
+      setFeedbackPlay({ correct, recovered, id: Date.now() })
+    }
     missed.current = !correct
     setAttempt(next)
     onAttempt(next)

@@ -9,10 +9,11 @@ import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } 
 import { isMended, localDay, readTimeAway } from '../../data/time_away'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import { ClayBall } from '../learner/ClayCounter'
+import NabuAnswerAnimation from '../feedback/NabuAnswerAnimation'
 import NabuMilestoneScene from '../learner/NabuMilestoneScene'
 
 type Reward = { earned: number; balance: number; saved: boolean }
-export type Completion = { repaired: boolean; rank?: string }
+export type Completion = { repaired: boolean; rank?: string; cheer: boolean }
 
 // React may read a component's first state twice in development. Remembering this visit's
 // claim means the second read gets the same answer instead of "already claimed, 0 drops".
@@ -54,8 +55,10 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
     .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished))
   const [reward] = useState(() => claimClay(lesson.id))
   const balls = useRef<HTMLSpanElement>(null)
+  const [cheerFinished, setCheerFinished] = useState(false)
   const { reducedMotion } = useLearnerPreferences()
   const refresh = refreshNote(lesson.id, progress)
+  const cheering = completion?.cheer && !cheerFinished && !reducedMotion
 
   // Clay balls pop out of the badge, bounce once, then roll to the counter; its number changes when they land.
   useEffect(() => {
@@ -108,7 +111,8 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
     {refresh === 'needs-refresh' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">This lesson needs a refresh to mend Nabu’s tablet. Choose <strong>Practice again</strong> below and finish it once more.</p>}
     {refresh === 'refreshed' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">Refreshed. Nabu’s tablet is mending.</p>}
     {completion?.rank && <p className="mt-4 font-bold">New rank unlocked · {completion.rank}</p>}
-    {completion && <div className="mt-5 flex flex-wrap justify-center gap-4 rounded-lg bg-secondary/50 p-3">
+    {cheering && <NabuAnswerAnimation correct recovered={false} onDone={() => setCheerFinished(true)} />}
+    {completion && !cheering && <div className="mt-5 flex flex-wrap justify-center gap-4 rounded-lg bg-secondary/50 p-3">
       <NabuMilestoneScene kind="stamp" />
       {completion.repaired && <NabuMilestoneScene kind="repair" />}
       {completion.rank && <NabuMilestoneScene kind="rank" rank={completion.rank} />}
