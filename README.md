@@ -262,7 +262,14 @@ npx cap open ios
 
 Android needs Android Studio, its SDK, and a compatible JDK; iOS needs Xcode. Native apps must reach a backend address accessible from the device—localhost on a phone is the phone itself.
 
-The root `docker-compose.yml` currently starts a placeholder Alpine container only. `docker compose up -d` does **not** start the APIs or Vite app.
+## Docker
+
+`docker compose up --build` runs both halves of the app: the `backend` service (`Dockerfile`: installs `requirements.txt` with CPU-only PyTorch plus FFmpeg, then runs `uvicorn run_backends:app` on port 8000) and the `frontend` service (`UI/Dockerfile`: `npm ci`, then `npm run dev` on port 5173, proxying API routes to the backend via `NABU_BACKEND_PROXY`). Open <http://localhost:5173>.
+
+- `pronounciation/models/` and `pronounciation/test_data/` are bind-mounted from the host, so place the MediaPipe assets and reference videos there as described above.
+- Whisper/PaddleOCR model downloads persist in the `model-cache` volume.
+- The ASL webcam demo needs a camera on the machine running Python; Docker Desktop on Windows/macOS cannot pass one through, so the ASL tab reports recognition as unavailable in Docker. Pronunciation and handwriting work normally.
+- Source is copied into the images, so rebuild (`docker compose up --build`) after code changes.
 
 ## Repository map
 

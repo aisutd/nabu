@@ -1,7 +1,26 @@
 services:
-  app:
-    image: alpine:3.20
-    working_dir: /app
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      NABU_ALLOWED_ORIGINS: http://localhost:5173,capacitor://localhost,https://localhost
     volumes:
-      - .:/app
-    command: sh -c "echo 'Nabu container is ready.' && tail -f /dev/null"
+      # Whisper / Hugging Face / PaddleOCR model downloads persist across restarts.
+      - model-cache:/root/.cache
+      # Git-ignored MediaPipe assets and reference videos/uploads from the host.
+      - ./pronounciation/models:/app/pronounciation/models
+      - ./pronounciation/test_data:/app/pronounciation/test_data
+
+  frontend:
+    build: ./UI
+    ports:
+      - "5173:5173"
+    environment:
+      # Read by UI/vite.config.ts to proxy API routes to the backend container.
+      NABU_BACKEND_PROXY: http://backend:8000
+    depends_on:
+      - backend
+
+volumes:
+  model-cache:

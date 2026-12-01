@@ -80,8 +80,8 @@ Repository root
 README.md: Project overview and generic Docker instructions.
 requirements.txt: Python dependencies for pronunciation and handwriting.
 notes.txt: Next tasks, file roles, setup, and execution commands.
-docker-compose.yml: Starter Alpine container that stays running; it does not
-  start the Python APIs or React app.
+docker-compose.yml: Runs the backend (Dockerfile, Uvicorn on 8000) and the
+  frontend (UI/Dockerfile, Vite dev server on 5173); docker compose up --build.
 .gitignore: Excludes local/generated files from Git.
 
 UI/ — React + TypeScript browser app
@@ -256,8 +256,8 @@ Optional native builds (not required for browser development):
   npx cap open android.
 - iOS: macOS with Xcode and its command-line tools. After npm run build in UI,
   use npx cap sync ios and npx cap open ios.
-- Docker Desktop is needed only for Docker commands. The current compose
-  file starts a placeholder container; it does not run this application.
+- Docker Desktop is needed only for Docker commands. docker compose up --build
+  starts the backend and frontend; the ASL webcam is unavailable in Docker.
 
 Update the working branch
 -------------------------
