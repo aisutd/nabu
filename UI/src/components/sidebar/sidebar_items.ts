@@ -6,6 +6,7 @@ import type { CourseId } from '../../data/courses'
 export const sidebarItems = [
   { id: 'home', label: 'Learn', href: '#/home', courses: ['english', 'asl'] },
   { id: 'lesson', label: 'Lessons', href: '#/lesson', courses: ['english', 'asl'] },
+  { id: 'shop', label: 'Shop', href: '#/shop', courses: ['english', 'asl'] },
   { id: 'asl', label: 'Signing Recognition', href: '#/asl', courses: ['asl'], under: 'lesson' },
   { id: 'handwriting', label: 'Handwriting', href: '#/handwriting', courses: ['english'], under: 'lesson' },
   { id: 'pronunciation', label: 'Pronunciation', href: '#/pronunciation', courses: ['english'], under: 'lesson' },

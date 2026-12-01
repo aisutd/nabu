@@ -57,7 +57,7 @@ function ItemRow({ item, checks, isNext }: { item: AslItem; checks: ItemChecks; 
   return (
     <li className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card p-3 sm:p-4 ${isNext ? 'border-action ring-4 ring-action/20' : ''}`}>
       {/* A ✓ or an empty ring, plus the words beside it: done-ness never depends on colour. */}
-      <span aria-hidden="true" className={`grid size-8 shrink-0 place-items-center rounded-full border-2 font-extrabold ${done ? 'border-water-surface bg-water' : 'border-dashed'}`}>{done ? '✓' : ''}</span>
+      <span aria-hidden="true" className={`grid size-8 shrink-0 place-items-center rounded-full border-2 font-extrabold ${done ? 'border-progress-fill-edge bg-progress-fill text-progress-fill-foreground' : 'border-dashed'}`}>{done ? '✓' : ''}</span>
       <div className="min-w-0 flex-1 basis-48">
         <p className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{isNext ? 'Next up · ' : ''}{itemKind(item)}</p>
         <h4 className="font-heading text-lg leading-tight font-semibold">{itemTitle(item)}</h4>

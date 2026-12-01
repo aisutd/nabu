@@ -14,7 +14,7 @@ const kilnCount = englishRanksV1.length
 const maxBlendPercent = 60
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 
-// Passed tiles whose water has already risen, so the fill plays once per lesson, not every visit.
+// Passed tiles whose fill has already risen, so it plays once per lesson, not every visit.
 const fillShownKey = 'nabu.passed-fill-shown.v1'
 
 function readFillShown(): string[] {
@@ -93,7 +93,7 @@ export default function LessonMap({ progress, recommendedId, rankSound }: Props)
   const completedTotal = bands.reduce((sum, band) => sum + bandCompletedCount(band, progress), 0)
   const unfinished = firstUnfinishedRank(progress, readLedger().claimed)
   const activeBand = layout.tiers[tierIndex].band
-  // Newly passed tiles, lowest first: each one's turn in the rising water.
+  // Newly passed tiles, lowest first: each one's turn in the rising fill.
   const [fillOrders] = useState(() => {
     const shown = new Set(readFillShown())
     const fresh = layout.tiles.map((tile) => tile.item.lesson.id).filter((id) => progress[id]?.passed && !shown.has(id))
