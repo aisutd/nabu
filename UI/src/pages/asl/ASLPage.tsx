@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import { apiUrl } from '../../api/backend'
+import { cameraHeaders } from '../../api/asl_camera'
+import BrowserCameraPreview from '../../components/lessons/BrowserCameraPreview'
+import useAslCamera from '../../hooks/use_asl_camera'
 
 type Prediction = { label: string; chance: number }
 type DemoState = {
@@ -22,33 +25,71 @@ function confidence(chance: number) {
   return `${Math.round(chance * 100)}%`
 }
 
+// Plain words first; the address and failure reason are kept under Details for whoever
+// is setting up the computer.
+function UnreachableNotice({ tried, failure, retrying, onRetry }: { tried: string; failure: string; retrying: boolean; onRetry: () => void }) {
+  return (
+    <section role="alert" className={card}>
+      <h2 className="font-heading text-xl font-semibold">Can’t reach the sign reader</h2>
+      <p className="mt-2">The sign reader isn’t answering, so there’s no camera picture right now. Make sure it’s running, then choose Try again.</p>
+      {/* aria-disabled rather than disabled, so keyboard focus stays on the button while it retries. */}
+      <button type="button" aria-disabled={retrying} onClick={() => { if (!retrying) onRetry() }}
+        className="mt-4 min-h-11 rounded-lg bg-primary px-5 py-2 font-bold text-primary-foreground aria-disabled:opacity-60 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+        {retrying ? 'Trying again…' : 'Try again'}
+      </button>
+      <details className="mt-4 text-sm">
+        <summary className="min-h-11 cursor-pointer py-3 font-bold">Technical details</summary>
+        <p className="mt-1 text-muted-foreground">Tried <code>{endpoint}/{tried}</code>: {failure}. The page also checks again on its own every few seconds. If it keeps failing, start the ASL demo server (<code>asl/8_demo_server.py</code>) on the computer with the webcam.</p>
+      </details>
+    </section>
+  )
+}
+
 export default function ASLPage() {
-  const [state, setState] = useState<DemoState>()
-  const [connected, setConnected] = useState<boolean>()
+  // Host mode: the service's own webcam, read by polling /state. Browser mode: this device's
+  // camera, where every picture's reply carries the same state.
+  const camera = useAslCamera<DemoState>()
+  const browser = camera.source === 'browser'
+  const [hostState, setState] = useState<DemoState>()
+  const [hostConnected, setConnected] = useState<boolean>()
+  const [failure, setFailure] = useState('')
+  const [retrying, setRetrying] = useState(false)
+  // Bumped by Try again: restarting the effect polls straight away instead of waiting out the backoff.
+  const [attempt, setAttempt] = useState(0)
   const [editError, setEditError] = useState('')
   const [editing, setEditing] = useState(false)
 
   useEffect(() => {
+    if (camera.source !== 'host') return
     const controller = new AbortController()
     let timer: number | undefined
     let pollDelay = 250
 
     async function poll() {
+      // Updated as each step succeeds, so a failure reports the step that broke.
+      let reason = 'no reply (the service may be off or the network blocked)'
       try {
         const response = await fetch(`${endpoint}/state`, {
           cache: 'no-store',
           signal: controller.signal,
         })
-        if (!response.ok) throw new Error('ASL service unavailable')
+        reason = `the server replied HTTP ${response.status}`
+        if (!response.ok) throw new Error(reason)
+        reason = 'the reply wasn’t readable JSON'
         const data: DemoState = await response.json()
         pollDelay = 250
         if (!controller.signal.aborted) {
           setState(data)
           setConnected(true)
+          setRetrying(false)
         }
       } catch {
         pollDelay = Math.min(10_000, Math.max(1_000, pollDelay * 2))
-        if (!controller.signal.aborted) setConnected(false)
+        if (!controller.signal.aborted) {
+          setFailure(reason)
+          setConnected(false)
+          setRetrying(false)
+        }
       }
       if (!controller.signal.aborted) timer = window.setTimeout(poll, pollDelay)
     }
@@ -58,44 +99,77 @@ export default function ASLPage() {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [])
+  }, [attempt, camera.source])
+
+  function retry() {
+    if (camera.source === 'offline') {
+      camera.checkAgain()
+      return
+    }
+    setRetrying(true)
+    setAttempt((value) => value + 1)
+  }
 
   async function edit(command: typeof commands[number][0]) {
     setEditing(true)
     setEditError('')
     try {
-      const response = await fetch(`${endpoint}/text/${command}`, { method: 'POST' })
+      const response = await fetch(`${endpoint}/text/${command}`, { method: 'POST', headers: cameraHeaders(browser ? camera.capability : null) })
       if (!response.ok) throw new Error('Edit failed')
     } catch {
-      setEditError('Could not update the transcript. Try again when the service is connected.')
+      setEditError('Couldn’t change the text. Try again in a moment.')
     } finally {
       setEditing(false)
     }
   }
 
-  const cameraError = connected === false
-    ? 'ASL service unavailable. Start the Nabu backend on port 8000.'
-    : state?.error
+  const browserLive = camera.view.status === 'live' && !camera.view.problem
+  const state = browser ? camera.view.state ?? undefined : hostState
+  const connected = browser ? (browserLive || undefined) : camera.source === 'offline' ? false : hostConnected
+  const unreachable = connected === false
+  const cameraError = unreachable ? null : state?.error
+  const controlsOff = !connected || editing || Boolean(cameraError)
+  const modeLabel = unreachable ? 'Not connected'
+    : state ? modeLabels[state.mode]
+    : browser && (camera.view.status === 'idle' || camera.view.status === 'failed') ? 'Camera off'
+    : 'Connecting…'
 
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-4xl font-semibold">Live ASL recognition</h1>
-          <p className="mt-2 text-muted-foreground">Use the webcam on the computer running the ASL service.</p>
+          <p className="mt-2 text-muted-foreground">{browser ? 'Uses this device’s camera.' : 'Use the webcam on the computer running the ASL service.'}</p>
         </div>
         <span className="rounded-full bg-muted px-4 py-1.5 text-sm font-bold text-muted-foreground">
-          {connected === false ? 'Disconnected' : state ? modeLabels[state.mode] : 'Connecting…'}
+          {modeLabel}
         </span>
       </header>
+      {unreachable && <UnreachableNotice tried={camera.source === 'offline' ? 'camera' : 'state'}
+        failure={camera.source === 'offline' ? 'no usable reply (the service may be off or restarting)' : failure} retrying={retrying} onRetry={retry} />}
       <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
         <section aria-label="Camera preview" className="overflow-hidden rounded-xl border bg-card shadow-card">
-          <div className="relative grid aspect-video place-items-center bg-foreground/90">
-            {connected && !cameraError && (
-              <img className="absolute inset-0 size-full object-contain" src={`${endpoint}/stream`} alt="Live webcam with detected hand landmarks" />
-            )}
-            {cameraError && <p role="status" className="m-4 rounded-lg bg-card px-4 py-2 text-center text-sm">{cameraError}</p>}
-          </div>
+          {browser ? (
+            <div className="p-3">
+              <BrowserCameraPreview camera={camera} label="Your camera, mirrored" onTurnOn={camera.turnOn} />
+              {cameraError && <p role="status" className="mt-3 text-sm font-semibold">The sign reader isn’t reading your picture yet.</p>}
+            </div>
+          ) : (
+            <div className="relative grid aspect-video place-items-center bg-foreground/90">
+              {connected && !cameraError && (
+                <img className="absolute inset-0 size-full object-contain" src={`${endpoint}/stream`} alt="Live webcam with detected hand landmarks" />
+              )}
+              {unreachable && <p className="m-4 rounded-lg bg-card px-4 py-2 text-center text-sm font-semibold">No camera picture</p>}
+              {cameraError && <p role="status" className="m-4 rounded-lg bg-card px-4 py-2 text-center text-sm font-semibold">The camera isn’t sending a picture.</p>}
+            </div>
+          )}
+          {/* Outside the picture box, so a long message is never cut off on a phone. */}
+          {cameraError && (
+            <details className="border-b px-5 text-sm">
+              <summary className="min-h-11 cursor-pointer py-3 font-bold">Technical details</summary>
+              <p className="pb-3 text-muted-foreground">{cameraError}</p>
+            </details>
+          )}
           <div className="flex flex-wrap justify-between gap-2 px-5 py-3 text-sm text-muted-foreground">
             <span>{state?.signs_enabled ? 'Hold still for a letter. Move to sign a word.' : 'Hold still to fingerspell a letter.'}</span>
             {connected && state && <span className="tabular-nums">Speed {state.speed.toFixed(2)}</span>}
@@ -107,8 +181,8 @@ export default function ASLPage() {
             <p className="min-h-20 whitespace-pre-wrap py-2 font-heading text-3xl">{state?.text}</p>
             <div className="flex flex-wrap gap-2">
               {commands.map(([command, label]) => (
-                <button key={command} type="button" disabled={!connected || editing || Boolean(cameraError)} onClick={() => void edit(command)}
-                  className={`rounded-lg px-4 py-2 font-bold disabled:opacity-50 ${command === 'clear' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'}`}>
+                <button key={command} type="button" disabled={controlsOff} onClick={() => void edit(command)}
+                  className={`min-h-11 min-w-11 rounded-lg px-5 py-2 font-bold disabled:opacity-50 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action ${command === 'clear' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'}`}>
                   {label}
                 </button>
               ))}

@@ -6,6 +6,8 @@ export type Question =
   | { id: string; kind: 'speaking'; prompt: string; exerciseId: string; word: string; showReference: boolean }
   | { id: string; kind: 'handwriting'; prompt: string; letter: string }
   | { id: string; kind: 'signing'; prompt: string; letter: string; cue: string }
+  // ASL sentence: the backend recognizes each sign; `phrase` is what the learner is asked to sign.
+  | { id: string; kind: 'sentence-signing'; prompt: string; exerciseId: string; phrase: string }
 
 export type Lesson = {
   id: string

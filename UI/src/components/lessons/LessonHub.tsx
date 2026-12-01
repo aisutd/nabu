@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { lessons, unitWords } from '../../data/lessons'
+import type { Lesson } from '../../data/lessons'
 import type { ProgressMap } from '../../data/lesson_progress'
 import { learningDashboard, lessonHref } from '../../data/learner_dashboard'
 import { lessonTileId, searchLessons } from '../../data/lesson_map'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import useTimeAway from '../../hooks/use_time_away'
-import ContinueLesson from '../learner/ContinueLesson'
+import CourseSwitch from '../learner/CourseSwitch'
 import LessonMap from './LessonMap'
 import LessonSearchResults from './LessonSearchResults'
 import NabuPortrait from '../learner/NabuPortrait'
@@ -57,6 +58,33 @@ function rememberClickedLesson(event: MouseEvent<HTMLDivElement>) {
 
 function systemPrefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+type NextLessonProps = { lesson: Lesson; cursor: number; refreshing: boolean; extraAction?: ReactNode }
+
+// Kiln colour is only the top band and border; every word sits on the card surface,
+// because the kiln tones are too weak behind text.
+function NextLessonCard({ lesson, cursor, refreshing, extraAction }: NextLessonProps) {
+  const label = refreshing ? 'Refresh to mend the tablet' : cursor ? 'Continue' : 'Next lesson'
+  const detail = refreshing ? 'Finish it again to mend your tablet.'
+    : cursor ? `${cursor} of ${lesson.questions.length} questions done` : lesson.duration
+  const action = refreshing ? 'Refresh' : cursor ? 'Resume' : 'Start'
+  return (
+    <section aria-label="Your next lesson" className="overflow-hidden rounded-xl border-2 border-kiln-3 bg-card shadow-card">
+      <div aria-hidden="true" className="h-2 bg-kiln-2" />
+      <div className="p-4">
+        <p className="text-xs font-extrabold tracking-wider text-clay-text uppercase">{label}</p>
+        <h2 className="mt-1 font-heading text-xl leading-tight font-semibold">{lesson.title}</h2>
+        <p className="mt-1 text-sm font-semibold text-muted-foreground">{detail}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <a href={lessonHref(lesson.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+            {action}<span className="sr-only">: {lesson.title}</span>
+          </a>
+          {extraAction}
+        </div>
+      </div>
+    </section>
+  )
 }
 
 function AllCompleteCard() {
@@ -122,6 +150,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
 
   return (
     <div className="space-y-6 pb-6" onClickCapture={rememberClickedLesson}>
+      <CourseSwitch shown="english" opensList />
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div><h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Lessons</h1><p className="mt-2 text-muted-foreground">Meet the words, put them together, and make them your own.</p></div>
         <div className="flex w-full gap-2 sm:w-auto">
@@ -136,19 +165,14 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
 
       {/* Phones: a compact Continue above the map; wide screens use the side column instead. */}
       {!query && (next ? (
-        <section aria-label="Your next lesson" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-card lg:hidden">
-          {/* The title gets its own line on phones; beside two buttons it was squeezed to a letter or two per line. */}
-          <p className="min-w-0 basis-full sm:basis-auto sm:flex-1"><span className="block text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{refreshing ? 'Refresh to mend the tablet' : nextCursor ? 'Continue' : 'Next lesson'}</span><span className="block font-heading text-lg leading-tight font-semibold">{next.title}</span></p>
-          <a href={lessonHref(next.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">{refreshing ? 'Refresh' : nextCursor ? 'Resume' : 'Start'}</a>
-          {jumpButton}
-        </section>
+        <div className="lg:hidden"><NextLessonCard lesson={next} cursor={nextCursor} refreshing={refreshing} extraAction={jumpButton} /></div>
       ) : <div className="lg:hidden"><AllCompleteCard /></div>)}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2.5fr)_minmax(14rem,1fr)]">
         <div>{query ? <LessonSearchResults results={results} progress={progress} /> : <LessonMap progress={progress} recommendedId={next?.id} rankSound={rankSound} />}</div>
         <aside className="grid gap-4 lg:sticky lg:top-6">
           <div className="hidden gap-4 lg:grid">
-            {next ? <ContinueLesson lesson={next} cursor={nextCursor} compact /> : <AllCompleteCard />}
+            {next ? <NextLessonCard lesson={next} cursor={nextCursor} refreshing={refreshing} /> : <AllCompleteCard />}
             {jumpButton}
             <NabuPortrait className="relative mx-auto size-32" />
           </div>

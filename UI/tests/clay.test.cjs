@@ -54,3 +54,16 @@ test('the ledger survives bad saved data', () => {
   assert.equal(clay.clayBalance(saved), clay.ballsPerLesson - 5)
   assert.equal(clay.clayBalance({ claimed: {}, spent: 50, backfilled: true }), 0, 'never below zero')
 })
+
+test('a shared lesson pays once and only an English finish counts toward English ranks', () => {
+  const id = 'fingerspell-cup'
+  const asl = clay.claimLesson(clay.emptyLedger(), id, now, 'asl')
+  assert.equal(asl.earned, clay.ballsPerLesson)
+  assert.equal(asl.ledger.claimed[id], undefined)
+  assert.equal(clay.claimLesson(asl.ledger, id, now, 'asl').earned, 0)
+  const english = clay.claimLesson(asl.ledger, id, now)
+  assert.equal(english.earned, 0)
+  assert.equal(english.ledger.claimed[id], now.toISOString())
+  assert.equal(clay.clayBalance(english.ledger), clay.ballsPerLesson)
+  assert.equal(clay.claimLesson(english.ledger, id, now, 'asl').earned, 0)
+})

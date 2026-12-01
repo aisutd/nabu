@@ -27,12 +27,13 @@ export const progressKey = 'nabu.english-lessons.v1'
 export const handwritingPassScore = 90
 export const emptyProgress = (): LessonProgress => ({ cursor: 0, completed: false, attempts: [] })
 
-export function parseProgress(raw: string | null): ProgressMap {
+// courseLessons: the lessons of the course being read (English unless another course is given).
+export function parseProgress(raw: string | null, courseLessons: Lesson[] = lessons): ProgressMap {
   try {
     const value: unknown = JSON.parse(raw ?? '{}')
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
     const output: ProgressMap = {}
-    for (const lesson of lessons.filter((item) => item.status === 'ready')) {
+    for (const lesson of courseLessons.filter((item) => item.status === 'ready')) {
       const item = (value as Record<string, unknown>)[lesson.id] as LessonProgress | undefined
       if (!item || !Number.isInteger(item.cursor) || item.cursor < 0 || item.cursor > lesson.questions.length || typeof item.completed !== 'boolean' || !Array.isArray(item.attempts)) continue
       const finishedBeforeExpansion = item.completed && item.cursor === lesson.previousQuestionCount

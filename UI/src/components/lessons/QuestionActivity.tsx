@@ -7,6 +7,10 @@ import SpeakingActivity from '../speaking/SpeakingActivity'
 import LessonPicture from './LessonPicture'
 import { HandwritingPractice, SigningPractice } from './LetterPractice'
 import NabuAnswerAnimation from '../feedback/NabuAnswerAnimation'
+import SentenceSigning from './SentenceSigning'
+import type { DraftWord } from '../../api/asl_exercises'
+import { courseLessonHref } from '../../data/courses'
+import { reportAslAvailability } from '../../hooks/use_asl_availability'
 
 const primary = 'min-h-12 rounded-lg bg-primary px-6 py-3 font-bold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40'
 const secondary = 'min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary disabled:opacity-40'
@@ -22,6 +26,8 @@ function resultMessage(question: Question, attempt: Attempt, passed: boolean) {
         : `The review couldn’t confirm “${question.word}”. Try a new recording.`
     case 'text':
       return passed ? question.explanation : question.retryHint
+    case 'sentence-signing':
+      return passed ? 'Both signs recognized.' : 'Verify a full match to continue.'
     default:
       return passed ? question.explanation : 'Try another answer to continue.'
   }
@@ -113,8 +119,18 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
 
   function checkSign(letter: string) {
     if (question.kind !== 'signing') return
+    // A recognized letter is real evidence that fingerspelling works on this setup.
+    if (letter) reportAslAvailability({ service: 'up', fingerspellingWorks: true })
     const next = makeAttempt([], letter, letter === question.letter)
     submitAnswer(next)
+  }
+
+  // Progress is saved only here: after Verify returned a complete result.
+  function sentenceComplete(words: DraftWord[]) {
+    justChecked.current = true
+    const next = makeAttempt([], words.map((word) => word.text).join(' '), true)
+    setAttempt(next)
+    onAttempt(next)
   }
 
   function reviewHandwriting(similarity: number) {
@@ -130,6 +146,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
     : handwriting ? 'Try writing it again' : unconfirmedSpeech ? 'Try another recording' : 'Not quite'
   const continueHint = question.kind === 'speaking' ? `The recognized speech must match “${question.word}” to enable Continue.`
     : question.kind === 'signing' ? `Check a recognized ${question.letter} to continue.`
+    : question.kind === 'sentence-signing' ? 'Verify a full match to continue.'
     : `Reach ${handwritingPassScore}% shape similarity to continue.`
 
   return (
@@ -143,6 +160,8 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
         </>
       ) : question.kind === 'signing' ? (
         <SigningPractice question={question} onCheck={checkSign} />
+      ) : question.kind === 'sentence-signing' ? (
+        <SentenceSigning exerciseId={question.exerciseId} prompt={question.prompt} anyOrder onComplete={sentenceComplete} />
       ) : question.kind === 'handwriting' ? (
         <HandwritingPractice question={question} onReview={reviewHandwriting} onReset={() => setAttempt(null)} onBusyChange={reportBusy} />
       ) : (
@@ -190,7 +209,10 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
       <footer className="mt-6 flex flex-wrap items-center justify-between gap-3">
         {!knowledgeQuestion ? (
           <div>
-            <button type="button" disabled={busy} onClick={() => onSkip(makeAttempt([], '', null, true))} className="min-h-11 px-2 text-sm text-muted-foreground underline underline-offset-4 disabled:opacity-40">Skip this question</button>
+            {/* Sentence signing can't be skipped into a finished lesson: leaving awards nothing. */}
+            {question.kind === 'sentence-signing'
+              ? <a href={courseLessonHref('asl', '')} className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground underline underline-offset-4">Leave for now</a>
+              : <button type="button" disabled={busy} onClick={() => onSkip(makeAttempt([], '', null, true))} className="min-h-11 px-2 text-sm text-muted-foreground underline underline-offset-4 disabled:opacity-40">Skip this question</button>}
             {!ready && !showFeedback && <p className="text-xs text-muted-foreground">{continueHint}</p>}
           </div>
         ) : !ready && (checked
