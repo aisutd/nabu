@@ -74,7 +74,7 @@ export default function HandwritingPage() {
         setReview({ mode, similarity })
       }
     } catch {
-      setError('Could not review the sample. Check that the Nabu backend is running on port 8000.')
+      setError('Couldn’t reach the handwriting checker. Try again in a moment.')
     } finally {
       setPending(undefined)
     }
@@ -126,13 +126,13 @@ export default function HandwritingPage() {
                     <span aria-hidden className="mx-auto mb-2 grid size-10 place-items-center rounded-full bg-accent text-xl text-accent-foreground">↑</span>
                     <p className="text-sm font-bold">Upload handwriting</p>
                     <p className="text-xs text-muted-foreground">Choose a clear PNG file</p>
-                    <label htmlFor={fileId} className="mt-2 inline-block cursor-pointer rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">Select file</label>
+                    <label htmlFor={fileId} className="mt-2 inline-flex min-h-11 cursor-pointer items-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">Select file</label>
                   </div>
                 )}
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
                 <span>{file?.name ?? 'One glyph per image'}</span>
-                {file && <label htmlFor={fileId} className={pending ? 'opacity-50' : 'cursor-pointer font-bold text-primary'}>Replace file</label>}
+                {file && <label htmlFor={fileId} className={`inline-flex min-h-11 items-center text-sm ${pending ? 'opacity-50' : 'cursor-pointer font-bold text-primary'}`}>Replace file</label>}
               </div>
             </div>
             <div className="min-w-0">
@@ -148,7 +148,7 @@ export default function HandwritingPage() {
                     setFailedReference(undefined)
                     setError('')
                   }}
-                  className="w-12 rounded-lg border border-input bg-background px-2 py-1 text-center font-bold" />
+                  className="min-h-11 w-14 rounded-lg border border-input bg-background px-2 py-1 text-center font-bold" />
               </div>
               <div className={`${previewBox} relative`}>
                 {hasGlyph && failedReference !== glyph ? (

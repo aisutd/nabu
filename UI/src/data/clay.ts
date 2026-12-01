@@ -38,9 +38,15 @@ export function clayBalance(ledger: ClayLedger): number {
 }
 
 // Claiming a lesson twice pays nothing, so a refresh, a replay or a second tab can't double-pay.
-export function claimLesson(ledger: ClayLedger, lessonId: string, now: Date): { ledger: ClayLedger; earned: number } {
+export function claimLesson(ledger: ClayLedger, lessonId: string, now: Date, course: 'english' | 'asl' = 'english'): { ledger: ClayLedger; earned: number } {
   if (ledger.claimed[lessonId]) return { ledger, earned: 0 }
-  return { ledger: { ...ledger, claimed: { ...ledger.claimed, [lessonId]: now.toISOString() } }, earned: ballsPerLesson }
+  // An ASL-first award pays once. Only an English finish counts toward English rank access.
+  const aslKey = `asl:${lessonId}`
+  const previous = ledger.claimed[aslKey]
+  if (previous && course === 'asl') return { ledger, earned: 0 }
+  const claimed = { ...ledger.claimed, [course === 'asl' ? aslKey : lessonId]: previous ?? now.toISOString() }
+  if (previous) delete claimed[aslKey]
+  return { ledger: { ...ledger, claimed }, earned: previous ? 0 : ballsPerLesson }
 }
 
 // Runs once per device: lessons finished before clay existed pay out without any animation.
@@ -48,7 +54,11 @@ export function backfillFinishedLessons(ledger: ClayLedger, progress: ProgressMa
   if (ledger.backfilled) return ledger
   const claimed = { ...ledger.claimed }
   for (const [lessonId, state] of Object.entries(progress)) {
-    if (state.completed && !claimed[lessonId]) claimed[lessonId] = now.toISOString()
+    if (state.completed && !claimed[lessonId]) {
+      const aslKey = `asl:${lessonId}`
+      claimed[lessonId] = claimed[aslKey] ?? now.toISOString()
+      delete claimed[aslKey]
+    }
   }
   return { ...ledger, claimed, backfilled: true }
 }

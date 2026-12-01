@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:lessons": "node --test tests/lesson-progress.test.cjs tests/lesson-map.test.cjs tests/clay.test.cjs tests/time-away.test.cjs"
+    "test:lessons": "node --test tests/lesson-progress.test.cjs tests/lesson-map.test.cjs tests/clay.test.cjs tests/time-away.test.cjs tests/courses.test.cjs tests/sentence-signing.test.cjs tests/asl-catalog.test.cjs tests/browser-camera.test.cjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",

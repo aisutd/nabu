@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lesson } from '../../data/lessons'
-import { lessons } from '../../data/lessons'
-import { lessonSummary } from '../../data/lesson_progress'
+import { courseLessonHref, courseLessons, courseNames, courseProgressKeys } from '../../data/courses'
+import type { CourseId } from '../../data/courses'
+import { lessonSummary, parseProgress } from '../../data/lesson_progress'
+import { buildAslCourse, itemAfter, itemHref, itemTitle, readPracticeProgress } from '../../data/asl_catalog'
+import useAslAvailability from '../../hooks/use_asl_availability'
+import useAslCatalog from '../../hooks/use_asl_catalog'
 import type { LessonProgress } from '../../data/lesson_progress'
 import { rankPrerequisite } from '../../data/lesson_map'
 import type { RankBand } from '../../data/lesson_map'
@@ -19,11 +23,12 @@ export type Completion = { repaired: boolean; rank?: string; cheer: boolean }
 // claim means the second read gets the same answer instead of "already claimed, 0 drops".
 const claimsThisVisit = new Map<string, Reward>()
 
-function claimClay(lessonId: string): Reward {
+function claimClay(lessonId: string, course: CourseId): Reward {
   const remembered = claimsThisVisit.get(lessonId)
   if (remembered) return remembered
-  const { ledger, earned } = claimLesson(readLedger(), lessonId, new Date())
-  const reward = { earned, balance: clayBalance(ledger), saved: earned === 0 || saveLedger(ledger) }
+  const before = readLedger()
+  const { ledger, earned } = claimLesson(before, lessonId, new Date(), course)
+  const reward = { earned, balance: clayBalance(ledger), saved: ledger === before || saveLedger(ledger) }
   claimsThisVisit.set(lessonId, reward)
   return reward
 }
@@ -49,15 +54,46 @@ function clayDuration() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-clay')) || 1000
 }
 
-export default function LessonSummary({ lesson, progress, completion, unfinished, onRestart }: { lesson: Lesson; progress: LessonProgress; completion: Completion | null; unfinished?: RankBand; onRestart: () => void }) {
+const nextLinkLook = 'inline-flex min-h-12 items-center rounded-lg bg-primary px-5 py-3 font-bold text-primary-foreground'
+
+// ASL follows its course order (a unit's warm-up leads into that unit's next step), skipping
+// anything finished or known to be unavailable. Without the catalog it is the original order.
+function AslNextLink({ lessonId }: { lessonId: string }) {
+  const catalog = useAslCatalog()
+  const known = useAslAvailability()
+  const [checks] = useState(() => ({ lessonRuns: readAslLessonRuns(), practice: readPracticeProgress() }))
+  const units = buildAslCourse(catalog.status === 'ready' ? catalog.units : null, courseLessons('asl'))
+  const next = itemAfter(units, `lesson:${lessonId}`, { ...checks, known })
+  if (!next) return null
+  return <a href={itemHref(next)} className={nextLinkLook}>Next: {itemTitle(next)} →</a>
+}
+
+function readAslLessonRuns() {
+  try { return parseProgress(localStorage.getItem(courseProgressKeys.asl), courseLessons('asl')) } catch { return {} }
+}
+
+type SummaryProps = {
+  lesson: Lesson
+  progress: LessonProgress
+  completion: Completion | null
+  // English's first rank with unfinished lessons; later ranks are locked. Unset for ASL.
+  unfinished?: RankBand
+  onRestart: () => void
+  course?: CourseId
+}
+
+export default function LessonSummary({ lesson, progress, completion, unfinished, onRestart, course = 'english' }: SummaryProps) {
   const summary = lessonSummary(progress, lesson)
-  const next = lessons.slice(lessons.findIndex((item) => item.id === lesson.id) + 1)
+  // The next lesson in this lesson's own course, at that course's address, skipping locked ranks.
+  const inCourse = courseLessons(course)
+  const next = inCourse.slice(inCourse.findIndex((item) => item.id === lesson.id) + 1)
     .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished))
-  const [reward] = useState(() => claimClay(lesson.id))
+  const [reward] = useState(() => claimClay(lesson.id, course))
   const balls = useRef<HTMLSpanElement>(null)
   const [cheerFinished, setCheerFinished] = useState(false)
   const { reducedMotion } = useLearnerPreferences()
-  const refresh = refreshNote(lesson.id, progress)
+  // Refresh lessons belong to English; finishing the same lesson in ASL doesn't mend them.
+  const refresh = course === 'english' ? refreshNote(lesson.id, progress) : null
   const cheering = completion?.cheer && !cheerFinished && !reducedMotion
 
   // Clay balls pop out of the badge, bounce once, then roll to the counter; its number changes when they land.
@@ -106,7 +142,7 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
         </span>
       )}
     </span>
-    <p className="mt-5 text-xs font-bold tracking-widest text-muted-foreground uppercase">English · Lesson complete</p>
+    <p className="mt-5 text-xs font-bold tracking-widest text-muted-foreground uppercase">{courseNames[course]} · Lesson complete</p>
     <h1 className="mt-2 text-3xl">A little practice, a step forward.</h1><p className="mt-3 text-muted-foreground">You finished “{lesson.title}”.</p>
     {refresh === 'needs-refresh' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">This lesson needs a refresh to mend Nabu’s tablet. Choose <strong>Practice again</strong> below and finish it once more.</p>}
     {refresh === 'refreshed' && <p className="mt-4 rounded-lg border bg-secondary p-3 text-sm font-semibold">Refreshed. Nabu’s tablet is mending.</p>}
@@ -127,8 +163,8 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
     </dl>
     <p className="mt-4 text-xs text-muted-foreground">Completion records participation in this lesson.</p>
     <div className="mt-7 flex flex-wrap gap-3">
-      {next && <a href={`#/lesson/${next.id}`} className="inline-flex min-h-12 items-center rounded-lg bg-primary px-5 py-3 font-bold text-primary-foreground">Next lesson →</a>}
-      <a href="#/lesson" className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
+      {course === 'asl' ? <AslNextLink lessonId={lesson.id} /> : next && <a href={courseLessonHref(course, next.id)} className={nextLinkLook}>Next lesson →</a>}
+      <a href={course === 'asl' ? courseLessonHref('asl', '') : '#/lesson'} className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
       <button type="button" onClick={onRestart} className="min-h-12 rounded-lg px-4 py-3 text-sm font-bold text-muted-foreground underline underline-offset-4">Practice again</button>
     </div>
     <p className="mt-4 text-xs text-muted-foreground">Practicing again replaces this lesson’s saved run. Clay you’ve earned stays.</p>

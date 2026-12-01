@@ -13,6 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from asl.browser_camera import BrowserCameras, frame_missing, request_demo, router as asl_camera_router
+from asl.exercise_api import router as asl_exercise_router
 from asl.live_demo import PAGE, STREAM_FRAME_SECONDS, create_demo
 from handwriting.ocr import api as handwriting
 from pronounciation.service import api as mouth
@@ -34,20 +36,38 @@ async def lifespan(app):
             for sig, handler in handlers.items():
                 signal.signal(sig, handler)
 
+    source = os.getenv("NABU_ASL_CAMERA", "host").lower()
+    if source not in {"host", "browser"}:
+        raise ValueError("NABU_ASL_CAMERA must be host or browser.")
+    app.state.asl_source = source
     app.state.asl_demo = None
     app.state.asl_error = None
+    camera = None
     try:
         demo = create_demo()
     except Exception as exc:
         app.state.asl_error = str(exc)
     else:
         app.state.asl_demo = demo
-        camera = Thread(target=demo.run_camera, daemon=True)
-        camera.start()
+        if source == "host":
+            camera = Thread(target=demo.run_camera, daemon=True)
+            camera.start()
+    cameras = BrowserCameras(app.state.asl_demo)
+    app.state.asl_cameras = cameras
+
+    async def expire_idle_cameras():
+        while True:
+            await asyncio.sleep(30)
+            await asyncio.to_thread(cameras.expire)
+
+    cleanup = asyncio.create_task(expire_idle_cameras())
     try:
         yield
     finally:
-        if app.state.asl_demo is not None:
+        cleanup.cancel()
+        await asyncio.gather(cleanup, return_exceptions=True)
+        await asyncio.to_thread(cameras.expire, shutdown=True)
+        if camera is not None:
             demo.stopping.set()
             camera.join(timeout=3)
 
@@ -60,6 +80,8 @@ def register_speaking_routes(router, handlers):
 
 
 app = FastAPI(title="Nabu API", lifespan=lifespan)
+app.include_router(asl_exercise_router)
+app.include_router(asl_camera_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -103,7 +125,7 @@ def asl_demo_page():
 
 @app.get("/asl-api/state", tags=["ASL"])
 def asl_state(request: Request):
-    demo = request.app.state.asl_demo
+    demo = request_demo(request, allow_idle=True)
     if demo is None:
         state = {
             "mode": "no_hand", "letter": None, "speed": 0, "guesses": [],
@@ -112,12 +134,15 @@ def asl_state(request: Request):
         }
     else:
         state = demo.snapshot()
+        if demo.browser and frame_missing(demo):
+            state.update(mode="no_hand", letter=None, guesses=[], last_sign=None, speed=0,
+                         error=state["error"] or "Waiting for the browser camera.")
     return JSONResponse(state, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/asl-api/text/{command}", tags=["ASL"])
 def asl_edit_text(command: str, request: Request):
-    demo = request.app.state.asl_demo
+    demo = request_demo(request)
     if demo is None:
         raise HTTPException(503, "ASL recognition is unavailable.")
     if not demo.edit_text(command):
@@ -127,7 +152,9 @@ def asl_edit_text(command: str, request: Request):
 
 @app.get("/asl-api/stream", tags=["ASL"])
 async def asl_stream(request: Request):
-    demo = request.app.state.asl_demo
+    demo = request_demo(request)
+    if demo is not None and demo.browser:
+        raise HTTPException(409, "Browser cameras preview the local video on the device.")
     if demo is None:
         raise HTTPException(503, "ASL recognition is unavailable.")
 

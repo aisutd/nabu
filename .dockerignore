@@ -5,3 +5,16 @@ venv/
 **/__pycache__
 **/*.pyc
 **/node_modules
+
+# Keep local captures, training data and development files outside the image.
+artifacts/
+**/.claude/
+**/.codex/
+CLAUDE.md
+Nabu-brand-and-scope.pdf
+**/my_signs/
+**/my_landmarks/
+**/SignAlphaSet/
+**/*.npz
+**/.pytest_cache/
+**/.ruff_cache/
