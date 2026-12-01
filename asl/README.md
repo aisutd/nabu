@@ -7,6 +7,22 @@ it loads the model. Collection labels are pilot targets. Accuracy needs real rec
 
 ## Dynamic word pilot
 
+For supplemental **training** recordings, add `--two-hands --guided-training`.
+Press Space and put the signing hands in view. The recorder waits for 0.6 seconds
+of visible stillness before the movement cue. After the ending hold, it checks the
+clip with the trainer's segmentation and feature rules. It saves each usable clip
+immediately and asks for another try when necessary. The goal is eight saved clips
+per selected label. Repeat the same command to resume. Use a fresh session ID for
+each new batch. The hand count describes tracker visibility, not signing technique.
+
+For a consistent two-hand variant, pass `--require-both happy more` to both collection
+and training. ASL University demonstrates [HAPPY](https://www.lifeprint.com/asl101/pages-signs/h/happy.htm)
+and describes its one-handed variant. For `no_sign`, include unrelated movements
+starting and ending in view, with a mixture of one and two visible hands.
+Guided sessions contain only usable examples, so the trainer allows them only in
+the training partition. Use the ordinary recorder for a fresh evaluation session,
+where missed attempts belong in the results.
+
 Record `hello`, `thank_you`, `happy`, and `birthday` as individual signs. For a two-hand
 example the recorder also accepts `more`. Confirm the variants with an ASL signer.
 For the “happy birthday” exercise use the ordered targets `["happy", "birthday"]`.
@@ -169,9 +185,9 @@ identities are disjoint. Synthetic tests validate accounting and behavior, not r
 quality. Inspect results before choosing whether to install a candidate model as
 `asl/asl_sign_model.p` and restart the existing unified backend.
 
-## Existing HTTP contract and proposed extension
+## HTTP contract
 
-No routes or response fields were added. `/asl-api/state`, `/asl-api/stream`, and
+`/asl-api/state`, `/asl-api/stream`, and
 `/asl-api/text/*` remain on the unified server at port 8000. State retains `mode`, `letter`,
 `speed`, `guesses`, `last_sign`, `signs_enabled`, `text`, and `error`. `last_sign` remains
 the latest classifier guess with its chance; it is not an exercise acceptance event and
@@ -181,13 +197,25 @@ the problem through `error`, preserving letters. Runtime dynamic errors also use
 Camera disconnects clear stale frame/recognition state, preserve text, and retry until
 shutdown. Existing transcript commands still operate independently of frame arrival.
 
-Proposed for a later, approved contract: a separate exercise start operation would return
-an exercise ID plus an attempt cursor; a verification operation would consume only a
-new completed attempt belonging to that exercise and return its target-match outcome,
-recognition status, and `technique_feedback: null`. Define vocabulary, client/session
-ownership, exercise cancellation, duplicate requests and camera deployment before exposing
-it. The current shared host-camera recognizer cannot isolate independent learners.
-No HTTP implementation of this proposal or ASL-page change is included.
+The pilot sentence activity uses the exercise catalog and draft routes under
+`/asl-api/exercises`. Draft word matches survive retries. Only Submit finalizes a response. The unified
+backend shares one host camera and gives one signing exercise at a time access to its events.
+
+## Offline word replay
+
+Use `--lagged-motion` when training to try the opt-in paired recipe 5. It measures
+movement over 120 ms to reduce the effect of frame-to-frame landmark jitter.
+Existing version 3 and 4 models retain their original segmentation. Save a candidate
+outside the live model path. To evaluate a frozen local candidate on a fresh session:
+
+```powershell
+python -B asl/7_train_signs.py replay --model D:/NabuData/pilot/candidate.p --session-dir D:/NabuData/pilot --test-sessions day3 --report D:/NabuData/pilot/day3-replay.json
+```
+
+Replay reads complete clips in timestamp order. The recorder cue is used only to
+score segment overlap. The classifier and segmenter receive no cue or target label.
+The report includes misses, duplicate events, per-sign outcomes and negative clips.
+Guided training recordings are excluded from evaluation. Use a new report path.
 
 ## Checks
 

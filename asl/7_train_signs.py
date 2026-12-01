@@ -7,8 +7,8 @@ stay outside training and augmentation. No camera is opened by this tool.
 import argparse
 import json
 import pickle
+import sys
 from collections import Counter
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +18,7 @@ from sklearn.preprocessing import StandardScaler
 
 from asl_core import (
     DYNAMIC_SIGNS,
+    LAGGED_PAIR_RECIPE_VERSION,
     MIN_SIGN_CLASSES,
     MIN_SIGN_CONFIDENCE,
     MIN_SIGN_MARGIN,
@@ -25,21 +26,18 @@ from asl_core import (
     PAIR_FEATURE_COUNT,
     PAIR_FRAME_WIDTH,
     PAIR_RECIPE_VERSION,
+    PAIR_RECIPES,
     PAIR_SHAPE,
-    PRE_ROLL_FRAMES,
     SEED,
     SEQUENCE_FRAMES,
     SIGN_FEATURE_COUNT,
     SIGN_RECIPE_VERSION,
-    MotionSegmenter,
-    PairMotionSegmenter,
     check_sign_bundle,
     mirror_pair_features,
     mirror_sequence_features,
-    pair_sequence_features,
     recognize_sign,
-    sequence_features,
 )
+from sign_clips import Clip, segment_clip, usable_vectors
 from sign_recordings import load_recording, recording_identifier, recording_metadata, session_path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -47,47 +45,9 @@ SESSION_DIR = BASE_DIR / "my_signs"
 OUTPUT_FILE = BASE_DIR / "asl_sign_model.p"
 NOISE_COPIES = 2
 NOISE_SIZE = 0.03
-SIGN_PHASE = 1
-MIN_PHASE_OVERLAP = 0.5
 
 
-@dataclass
-class Clip:
-    session_id: str
-    clip_id: int
-    sign: str
-    segments: list
-    eligible: list
-    rejections: list
-
-
-def segment_clip(pixels, seconds, phases=None):
-    """Run the live segmenter without turning a truncated clip into a completed sign."""
-    paired = np.shape(pixels)[1:] == PAIR_SHAPE
-    segmenter = PairMotionSegmenter() if paired else MotionSegmenter()
-    segments, eligible, rejections = [], [], []
-    start_index = None
-    for index, (points, now) in enumerate(zip(pixels, seconds, strict=True)):
-        was_moving = segmenter.moving
-        hand = points if paired or np.isfinite(points).all() else None
-        segment = segmenter.update(hand, float(now))
-        if not was_moving and segmenter.moving:
-            start_index = max(0, index - PRE_ROLL_FRAMES + 1)
-        if segment is not None:
-            segments.append(segment)
-            first = start_index if start_index is not None else index
-            overlap = phases[first:first + len(segment)] if phases is not None else []
-            eligible.append(
-                bool(len(overlap) and np.mean(overlap == SIGN_PHASE) > MIN_PHASE_OVERLAP)
-            )
-        if segmenter.last_rejection:
-            rejections.append(segmenter.last_rejection)
-    if segmenter.moving:
-        rejections.append("incomplete")
-    return segments, eligible, rejections
-
-
-def load_session(directory, name, signs):
+def load_session(directory, name, signs, paired_recipe=PAIR_RECIPE_VERSION):
     session = load_recording(session_path(directory, name), DYNAMIC_SIGNS, allow_legacy=True)
     metadata = recording_metadata(session)
     if metadata["session_id"] not in (None, name):
@@ -98,12 +58,16 @@ def load_session(directory, name, signs):
             continue
         frames = session["clip"] == clip_id
         segments, eligible, rejections = segment_clip(
-            session["pixels"][frames], session["seconds"][frames], session["phase"][frames]
+            session["pixels"][frames], session["seconds"][frames], session["phase"][frames],
+            paired_recipe=paired_recipe,
         )
         clips.append(Clip(name, clip_id, str(sign), segments, eligible, rejections))
     if not clips:
         raise ValueError(f"Session {name} has no clips in the selected vocabulary.")
-    return {"metadata": metadata, "clips": clips, "layout": session["pixels"].shape[1:]}
+    return {
+        "metadata": metadata, "clips": clips, "layout": session["pixels"].shape[1:],
+        "guided": "guided_goal" in session,
+    }
 
 
 def training_examples(clips, signs, require_both=()):
@@ -111,15 +75,7 @@ def training_examples(clips, signs, require_both=()):
     features, labels = [], []
     excluded = Counter()
     for clip in clips:
-        unambiguous = len(clip.segments) == 1 and clip.eligible == [True] and not clip.rejections
-        chosen = clip.segments if clip.sign == NO_SIGN or unambiguous else []
-        if clip.sign in require_both:
-            chosen = [s for s in chosen if s.shape[1:] == PAIR_SHAPE and np.isfinite(s).all()]
-        vectors = [
-            pair_sequence_features(s) if s.shape[1:] == PAIR_SHAPE else sequence_features(s)
-            for s in chosen
-        ]
-        usable = [vector for vector in vectors if vector is not None]
+        usable = usable_vectors(clip, require_both)
         features.extend(usable)
         labels.extend([clip.sign] * len(usable))
         if not usable:
@@ -152,7 +108,7 @@ def train(features, labels):
     return model
 
 
-def make_bundle(model, train_names, signs, hand_counts=None):
+def make_bundle(model, train_names, signs, hand_counts=None, paired_recipe=PAIR_RECIPE_VERSION):
     bundle = {
         "model": model,
         "recipe_version": SIGN_RECIPE_VERSION,
@@ -167,7 +123,7 @@ def make_bundle(model, train_names, signs, hand_counts=None):
         "selected_vocabulary": list(signs),
     }
     if hand_counts is not None:
-        bundle.update(recipe_version=PAIR_RECIPE_VERSION, feature_count=PAIR_FEATURE_COUNT,
+        bundle.update(recipe_version=paired_recipe, feature_count=PAIR_FEATURE_COUNT,
                       hand_counts=hand_counts)
     return bundle
 
@@ -272,6 +228,8 @@ def _validate_split(sessions, train_names, test_names):
         raise ValueError("Session selections contain duplicates.")
     if set(train_names) & set(test_names):
         raise ValueError("Training and held-out test sessions must be disjoint.")
+    if any(sessions.get(name, {}).get("guided") for name in test_names):
+        raise ValueError("Guided training sessions cannot be used for held-out evaluation.")
     if not (set(train_names) | set(test_names)).issubset(sessions):
         raise ValueError("A selected session was not found.")
 
@@ -279,6 +237,8 @@ def _validate_split(sessions, train_names, test_names):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-dir", type=Path, default=SESSION_DIR)
+    parser.add_argument("--lagged-motion", action="store_true",
+                        help="Use the paired-hand velocity estimate over 120 ms (recipe 5).")
     parser.add_argument("--signs", nargs="+", required=True, choices=DYNAMIC_SIGNS)
     parser.add_argument("--require-both", nargs="+", default=[], choices=DYNAMIC_SIGNS,
                         help="Positive labels whose chosen variant requires two visible hands.")
@@ -328,14 +288,17 @@ def selected_session_files(paths, args):
 
 
 def main():
+    if sys.argv[1:2] == ["replay"]:
+        return replay(sys.argv[2:])
     args = parse_args()
     paths = sorted(args.session_dir.glob("session_*.npz"))
     selected = selected_session_files(paths, args)
-    sessions = {name: load_session(args.session_dir, name, args.signs) for name in selected}
+    recipe = LAGGED_PAIR_RECIPE_VERSION if args.lagged_motion else PAIR_RECIPE_VERSION
+    sessions = {name: load_session(args.session_dir, name, args.signs, recipe) for name in selected}
     if len({session["layout"] for session in sessions.values()}) != 1:
         raise ValueError("Choose sessions with the same hand layout for training and evaluation.")
-    if args.require_both and sessions[selected[0]]["layout"] != PAIR_SHAPE:
-        raise ValueError("--require-both needs sessions recorded with --two-hands.")
+    if (args.require_both or args.lagged_motion) and sessions[selected[0]]["layout"] != PAIR_SHAPE:
+        raise ValueError("Paired motion options need sessions recorded with --two-hands.")
     train_names, test_names, signer_disjoint = select_split(
         sessions, args.train_sessions, args.test_sessions, args.test_signers
     )
@@ -350,7 +313,10 @@ def main():
         flags = features.reshape(-1, SEQUENCE_FRAMES, PAIR_FRAME_WIDTH)[:, 0, -4:-2]
         counts = flags.sum(axis=1).astype(int)
         hand_counts = {label: sorted(set(counts[labels == label].tolist())) for label in args.signs}
-    bundle = make_bundle(train(features, labels), train_names, args.signs, hand_counts)
+    bundle = make_bundle(train(features, labels), train_names, args.signs, hand_counts, recipe)
+    train_signers = {sessions[name]["metadata"]["signer_id"] for name in train_names}
+    if None not in train_signers:
+        bundle["training_signers"] = sorted(train_signers)
     check_sign_bundle(bundle)
     report = score(bundle, test_clips)
     report.update(
@@ -367,6 +333,51 @@ def main():
     with args.output.open("wb") as file:
         pickle.dump(bundle, file)
     print(f"Saved {args.output}; held-out recordings were not used for training.")
+
+
+def replay(argv):
+    """Score a trusted frozen model on fresh, ordinary sessions without retraining it."""
+    parser = argparse.ArgumentParser(description=replay.__doc__)
+    parser.add_argument("--model", required=True, type=Path, help="Trusted local pickle")
+    parser.add_argument("--session-dir", required=True, type=Path)
+    parser.add_argument("--test-sessions", nargs="+", required=True, type=recording_identifier)
+    parser.add_argument("--report", type=Path, help="Write a new JSON report without landmarks")
+    args = parser.parse_args(argv)
+    with args.model.open("rb") as source:
+        bundle = pickle.load(source)
+    check_sign_bundle(bundle)
+    names = args.test_sessions
+    train_names = bundle.get("training_sessions")
+    if not train_names or set(train_names).intersection(names) or len(set(names)) != len(names):
+        parser.error("Use distinct evaluation sessions outside the model's training sessions.")
+    recipe = bundle["recipe_version"]
+    train_files = [session_path(args.session_dir, name) for name in train_names]
+    seen = {p.stat().st_ino for p in train_files if p.exists()}
+    clips, signers = [], set()
+    for name in names:
+        path = session_path(args.session_dir, name)
+        identity = path.stat().st_ino
+        if identity in seen:
+            parser.error("Each file must represent a separate session.")
+        seen.add(identity)
+        session = load_session(args.session_dir, name, bundle["labels"], recipe)
+        if session["guided"] or (session["layout"] == PAIR_SHAPE) != (recipe in PAIR_RECIPES):
+            parser.error("Use ordinary held-out recordings in the model's original hand layout.")
+        clips.extend(session["clips"])
+        signers.add(session["metadata"]["signer_id"])
+    report = score(bundle, clips)
+    known = bundle.get("training_signers")
+    disjoint = bool(known and None not in signers and signers.isdisjoint(known))
+    report.update(recipe_version=recipe, training_sessions=train_names, held_out_sessions=names,
+                  held_out_signers=disjoint,
+                  missing_test_labels=sorted(set(bundle["labels"]) - {clip.sign for clip in clips}))
+    data = json.dumps(report, indent=2)
+    if args.report:
+        if args.report.suffix.lower() != ".json":
+            parser.error("--report needs a new .json path.")
+        with args.report.open("x", encoding="utf-8") as destination:
+            destination.write(data + "\n")
+    print(data)
 
 
 def _report_metadata(args, train_names, test_names, signer_disjoint, labels, excluded):

@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 
 from .asl_core import (
-    PAIR_RECIPE_VERSION,
+    PAIR_RECIPES,
     HandReader,
     HybridRecognizer,
     PairHandReader,
@@ -63,7 +63,7 @@ class LiveDemo:
         self.error = None
         self.model_error = model_error
         self.stopping = threading.Event()
-        self.paired = (recognizer.sign_bundle or {}).get("recipe_version") == PAIR_RECIPE_VERSION
+        self.paired = (recognizer.sign_bundle or {}).get("recipe_version") in PAIR_RECIPES
 
     def run_camera(self):
         """Reconnect on camera loss; shutdown interrupts the retry delay."""

@@ -32,6 +32,8 @@ FRAME_FEATURE_COUNT = FEATURE_COUNT + 2  # hand shape, plus the wrist's path
 SIGN_RECIPE_VERSION = 3
 SIGN_FEATURE_COUNT = SEQUENCE_FRAMES * FRAME_FEATURE_COUNT
 PAIR_RECIPE_VERSION = 4
+LAGGED_PAIR_RECIPE_VERSION = 5
+PAIR_RECIPES = (PAIR_RECIPE_VERSION, LAGGED_PAIR_RECIPE_VERSION)
 HAND_SLOTS = ("Left", "Right")  # Detector labels on unflipped frames, not anatomical claims.
 PAIR_SHAPE = (len(HAND_SLOTS), 21, 3)
 # Two handshape/path vectors, two visibility flags, and the signed XY wrist separation.
@@ -413,6 +415,10 @@ class MotionSegmenter:
     and None otherwise. `moving` says whether a movement is in progress right now.
     """
 
+    start_speed = MOTION_START_SPEED
+    stop_speed = MOTION_STOP_SPEED
+    rest_seconds = STILL_SECONDS_TO_END
+
     def __init__(self):
         self.speed = 0.0
         self.moving = False
@@ -471,14 +477,14 @@ class MotionSegmenter:
 
     def _watch_for_start(self, points, now):
         self.recent.append(points)
-        if self.speed < MOTION_STOP_SPEED:
+        if self.speed < self.stop_speed:
             if self.rest_since is None:
                 self.rest_since = now
-            if now - self.rest_since >= STILL_SECONDS_TO_END:
+            if now - self.rest_since >= self.rest_seconds:
                 self.armed = True
         else:
             self.rest_since = None
-        if self.armed and self.speed >= MOTION_START_SPEED:
+        if self.armed and self.speed >= self.start_speed:
             self.moving = True
             self.frames = list(self.recent)
             self.start_time = now
@@ -488,13 +494,13 @@ class MotionSegmenter:
         if now - self.start_time > MAX_SIGN_SECONDS:
             self.cancel("too_long")
             return None
-        if self.speed >= MOTION_STOP_SPEED:
+        if self.speed >= self.stop_speed:
             self.still_since = None
             return None
         if self.still_since is None:
             self.still_since = now
             self.frames_before_still = len(self.frames)
-        if now - self.still_since >= STILL_SECONDS_TO_END:
+        if now - self.still_since >= self.rest_seconds:
             return self._finish()
         return None
 
@@ -560,15 +566,48 @@ class PairMotionSegmenter(MotionSegmenter):
                    for hand, old in zip(points, previous, strict=True) if np.isfinite(hand).all())
 
 
+class LaggedPairSegmenter(PairMotionSegmenter):
+    """Estimate velocity over a short time interval to reduce tracker jitter at rest."""
+
+    lag_seconds = 0.12
+    start_speed = 1.6
+    stop_speed = 0.95
+    rest_seconds = 0.30
+
+    def __init__(self):
+        super().__init__()
+        self.history = deque(maxlen=64)
+
+    def cancel(self, reason):
+        super().cancel(reason)
+        self.history.clear()
+
+    def _update_speed(self, points, now):
+        cutoff = now - self.lag_seconds
+        while len(self.history) > 1 and self.history[1][1] <= cutoff:
+            self.history.popleft()
+        if self.history:
+            before, started = self.history[0]
+            self.speed = self._distance(points, before) / (now - started)
+        self.previous = points, now
+        self.history.append(self.previous)
+
+
+def sign_segmenter(recipe):
+    if recipe == LAGGED_PAIR_RECIPE_VERSION:
+        return LaggedPairSegmenter()
+    return PairMotionSegmenter() if recipe == PAIR_RECIPE_VERSION else MotionSegmenter()
+
+
 def check_sign_bundle(bundle):
     """Raise an error if a saved sign model doesn't match the current sequence recipe."""
     if not isinstance(bundle, dict) or bundle.get("recipe_version") not in (
-        SIGN_RECIPE_VERSION, PAIR_RECIPE_VERSION
+        SIGN_RECIPE_VERSION, *PAIR_RECIPES
     ):
         raise ValueError("This sign model uses an old recipe. Rerun 7_train_signs.py.")
     if bundle.get("sequence_frames") != SEQUENCE_FRAMES:
         raise ValueError("This sign model expects a different length. Rerun 7_train_signs.py.")
-    paired = bundle["recipe_version"] == PAIR_RECIPE_VERSION
+    paired = bundle["recipe_version"] in PAIR_RECIPES
     width = PAIR_FEATURE_COUNT if paired else SIGN_FEATURE_COUNT
     if bundle.get("feature_count") != width:
         raise ValueError("This sign model expects different features. Rerun 7_train_signs.py.")
@@ -595,7 +634,7 @@ def check_sign_bundle(bundle):
 
 def sign_probabilities(bundle, segment):
     """Validate model output before treating it as a recognition decision."""
-    paired = bundle.get("recipe_version") == PAIR_RECIPE_VERSION
+    paired = bundle.get("recipe_version") in PAIR_RECIPES
     features = pair_sequence_features(segment) if paired else sequence_features(segment)
     if features is None:
         return None
@@ -633,7 +672,7 @@ class SignResult:
 def ranked_sign_candidates(bundle, segment, order, probabilities):
     labels = bundle["labels"]
     counts = bundle.get("hand_counts", {})
-    paired = bundle.get("recipe_version") == PAIR_RECIPE_VERSION
+    paired = bundle.get("recipe_version") in PAIR_RECIPES
     visible = int(np.isfinite(segment[0]).all(axis=(-2, -1)).sum()) if paired else 0
     return tuple((labels[i], float(probabilities[i])) for i in order[:3]
                  if not paired or labels[i] == NO_SIGN or visible in counts[labels[i]])
@@ -652,7 +691,7 @@ def recognize_sign(bundle, segment):
         chance = float(probabilities[best])
         margin = chance - float(probabilities[order[1]]) if len(order) > 1 else 0.0
         label = bundle["labels"][best]
-        if bundle.get("recipe_version") == PAIR_RECIPE_VERSION and label != NO_SIGN:
+        if bundle.get("recipe_version") in PAIR_RECIPES and label != NO_SIGN:
             visible = np.isfinite(segment[0]).all(axis=(-2, -1))
             if int(visible.sum()) not in bundle["hand_counts"][label]:
                 return SignResult("uncertain", label, chance, "untrained_hand_count")
@@ -768,8 +807,7 @@ class HybridRecognizer:
     def __init__(self, letter_bundle, sign_bundle=None):
         self.letter_bundle = letter_bundle
         self.sign_bundle = sign_bundle
-        paired = sign_bundle and sign_bundle.get("recipe_version") == PAIR_RECIPE_VERSION
-        self.segmenter = PairMotionSegmenter() if paired else MotionSegmenter()
+        self.segmenter = sign_segmenter((sign_bundle or {}).get("recipe_version"))
         self.smoother = VoteSmoother()
         self.transcript = Transcript()
         self.last_letter = None

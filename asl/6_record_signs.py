@@ -18,9 +18,11 @@ from asl_core import (
     HandPair,
     HandReader,
     PairHandReader,
+    PairMotionSegmenter,
     landmarks_to_pixels,
     make_video_detector,
 )
+from sign_clips import Clip, segment_clip, usable_vectors
 from sign_recordings import (
     empty_recording,
     load_recording,
@@ -34,6 +36,8 @@ BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "my_signs"
 WINDOW_TITLE = "Record signs"
 CLIPS_PER_SIGN = 20
+GUIDED_CLIPS_PER_SIGN = 8
+READY_SECONDS = 0.6
 # Each clip is a still start, the sign, then a still end, like signing for real.
 PHASES = [("Hold still", 1.0), ("SIGN NOW", 2.5), ("Hold still", 0.8)]
 NO_SIGN_HINT = "change letters, scratch, reach, wave"
@@ -105,6 +109,111 @@ def record_clip(reader, sign, clip_number):
     return pixels, seconds, phases
 
 
+def ready_frames(reader, title, both):
+    """Start the saved clip with a visible quiet interval. Discard earlier setup frames."""
+    segmenter = PairMotionSegmenter()
+    frames = []
+    while True:
+        frame, hands = reader.read()
+        points = hands.pixels(frame.shape[1], frame.shape[0])
+        now = time.monotonic()
+        count = int(np.isfinite(points).all(axis=(1, 2)).sum())
+        segmenter.update(points, now)
+        enough = count == 2 if both else count > 0  # noqa: PLR2004 - both hand slots
+        if not enough or segmenter.rest_since is None:
+            frames.clear()
+        else:
+            if frames and frames[0][1] < segmenter.rest_since:
+                frames.clear()
+            frames.append((points, now))
+        hint = "Hold both hands still in view" if both else "Hold signing hand(s) still in view"
+        check_guided_key(show_frame(frame, hands, [title, hint, "q save progress and quit"], RED))
+        if frames and now - frames[0][1] >= READY_SECONDS:
+            return frames, segmenter
+
+
+def check_guided_key(key):
+    if key in (KEY_REDO, KEY_QUIT):
+        raise StopClip(key)
+
+
+def guided_clip(reader, title, both, sign):
+    ready, tracker = ready_frames(reader, title, both)
+    origin = ready[0][1]
+    pixels = [points for points, _ in ready]
+    seconds = [stamp - origin for _, stamp in ready]
+    phases = [0] * len(ready)
+    seen = False
+    for phase, (_, duration) in enumerate(PHASES[1:], 1):
+        deadline = time.monotonic() + duration
+        while time.monotonic() < deadline:
+            frame, hands = reader.read()
+            points = hands.pixels(frame.shape[1], frame.shape[0])
+            now = time.monotonic()
+            completed = tracker.update(points, now)
+            seen |= completed is not None
+            pixels.append(points)
+            seconds.append(now - origin)
+            phases.append(phase)
+            prompt = "Move without signing" if sign == "no_sign" else "SIGN NOW"
+            if phase != 1:
+                prompt = "Hold the ending still in view"
+            state = "Motion captured" if seen else "Watching for movement"
+            if tracker.moving:
+                state = "Tracking movement"
+            key = show_frame(frame, hands, [title, prompt, state, "r retry clip, q quit"], GREEN)
+            check_guided_key(key)
+    return np.asarray(pixels), np.asarray(seconds), np.asarray(phases)
+
+
+def training_feedback(sign, capture, both):
+    if set(capture[2]) != {0, 1, 2}:
+        return "Retry: a recording phase had no frames."
+    pixels, seconds, phases = capture
+    segments, eligible, rejections = segment_clip(pixels, seconds, np.asarray(phases))
+    clip = Clip("", 0, sign, segments, eligible, rejections)
+    if usable_vectors(clip, {sign} if both else ()):
+        return None
+    if rejections:
+        reason = rejections[0].replace("_", " ")
+        return f"Retry ({reason}). Hold the ending in view."
+    if not segments:
+        return "Retry: move after the cue, then hold still in view."
+    if both and not all(np.isfinite(segment).all() for segment in segments):
+        return "Retry: keep both hands tracked through the movement."
+    return "Retry: perform one movement during the cue, then hold."
+
+
+def guided_session(reader, path, session, signs, require_both):
+    """Checkpoint each usable training clip. Unfiltered recording is used for evaluation."""
+    for sign in signs:
+        saved = int(np.count_nonzero(session["clip_signs"] == sign))
+        message = "SPACE to prepare, q to quit"
+        while saved < GUIDED_CLIPS_PER_SIGN:
+            title = f"{sign}: {saved}/{GUIDED_CLIPS_PER_SIGN} saved"
+            frame, hands = reader.read()
+            key = show_frame(frame, hands, [title, message, "SPACE next try, q quit"], GREEN)
+            if key == KEY_QUIT:
+                return
+            if key != KEY_START:
+                continue
+            try:
+                capture = guided_clip(reader, title, sign in require_both, sign)
+            except StopClip as stop:
+                if stop.args[0] == KEY_QUIT:
+                    return
+                message = "Retry this clip"
+                continue
+            message = training_feedback(sign, capture, sign in require_both)
+            if message is None:
+                add_clips(session, sign, [capture])
+                save_session(path, session)
+                saved += 1
+                message = "Clip saved"
+            print(f"{sign}: {saved}/{GUIDED_CLIPS_PER_SIGN}. {message}", flush=True)
+    print("Guided training session complete.")
+
+
 def record_sign(reader, sign):
     """Record every clip of one sign, restarting on redo. Returns None if the owner quits."""
     while True:
@@ -115,11 +224,20 @@ def record_sign(reader, sign):
                 return None
 
 
-def load_session(path, session_id, signer_id, signs, paired=False):
+def load_session(path, session_id, signer_id, signs, paired=False, guided=False, require_both=()):
     """Return a saved session as a dict of arrays, or empty arrays for a new session."""
     if not path.exists():
-        return empty_recording(session_id, signer_id, signs, paired)
+        session = empty_recording(session_id, signer_id, signs, paired)
+        if guided:
+            session.update(guided_goal=np.array(GUIDED_CLIPS_PER_SIGN),
+                           guided_both=np.array(sorted(require_both), dtype=str))
+        return session
     session = load_recording(path, DYNAMIC_SIGNS)
+    if ("guided_goal" in session) != guided or (
+        guided and (int(session["guided_goal"]) != GUIDED_CLIPS_PER_SIGN
+                    or set(session["guided_both"]) != set(require_both))
+    ):
+        raise ValueError("Resume with the original guided settings or a new session ID.")
     if (session["pixels"].ndim == 4) != paired:  # noqa: PLR2004 - frames, slots, points, xyz
         raise ValueError("Resume with the original hand layout or choose a new session ID.")
     metadata = recording_metadata(session)
@@ -153,13 +271,17 @@ def record_session(reader, path, signs, session_id, signer_id, paired=False):
         if clips is None:
             return
         add_clips(session, sign, clips)
-        validate_recording(session, DYNAMIC_SIGNS)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(f".{path.stem}.pending.npz")
-        np.savez(temporary, **session)
-        temporary.replace(path)
+        save_session(path, session)
         print(f"Saved {sign} to {path}")
     print("Session complete.")
+
+
+def save_session(path, session):
+    validate_recording(session, DYNAMIC_SIGNS)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.stem}.pending.npz")
+    np.savez(temporary, **session)
+    temporary.replace(path)
 
 
 def main():
@@ -172,16 +294,26 @@ def main():
     )
     parser.add_argument("--session-dir", type=Path, default=OUTPUT_DIR)
     parser.add_argument("--two-hands", action="store_true", help="Track one or both hand slots.")
+    parser.add_argument("--guided-training", action="store_true",
+                        help="Collect 8 usable clips per label with framing and retry feedback.")
+    parser.add_argument("--require-both", nargs="+", choices=DYNAMIC_SIGNS, default=[],
+                        help="Require both hands for these guided training labels.")
     parser.add_argument(
         "--signs", nargs="+", choices=DYNAMIC_SIGNS, required=True,
         help="Record only these signs, such as: --signs thank_you no_sign",
     )
     args = parser.parse_args()
+    if args.guided_training and not args.two_hands:
+        parser.error("--guided-training needs --two-hands to show visible hand slots.")
+    if args.require_both and (not args.guided_training or
+                              not set(args.require_both) <= set(args.signs) - {"no_sign"}):
+        parser.error("--require-both needs guided training and selected positive labels.")
     if len(set(args.signs)) != len(args.signs):
         parser.error("--signs must not contain duplicate labels.")
     path = session_path(args.session_dir, args.session)
     # Validate resume metadata before opening a camera.
-    load_session(path, args.session, args.signer, args.signs, args.two_hands)
+    session = load_session(path, args.session, args.signer, args.signs, args.two_hands,
+                           args.guided_training, args.require_both)
 
     cap = cv2.VideoCapture(0)
     try:
@@ -190,6 +322,9 @@ def main():
         count = 2 if args.two_hands else 1
         with make_video_detector(BASE_DIR / "hand_landmarker.task", count) as detector:
             reader = PairHandReader(cap, detector) if args.two_hands else HandReader(cap, detector)
+            if args.guided_training:
+                guided_session(reader, path, session, args.signs, args.require_both)
+                return
             record_session(reader, path, args.signs, args.session, args.signer, args.two_hands)
     finally:
         cap.release()
