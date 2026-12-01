@@ -6,9 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 # ffmpeg: video/audio conversion; libgl1 + libglib2.0-0: OpenCV/MediaPipe;
+# libegl1 + libgles2: MediaPipe's Linux build loads EGL/GLES even on CPU
+# (without them ASL and mouth tracking fail with libEGL.so.1 missing);
 # libportaudio2: sounddevice import.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 libportaudio2 \
+    && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 libegl1 libgles2 libportaudio2 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
