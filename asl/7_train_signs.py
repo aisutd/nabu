@@ -17,6 +17,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from asl_core import (
+    BRIDGED_PAIR_RECIPE_VERSION,
     DYNAMIC_SIGNS,
     LAGGED_PAIR_RECIPE_VERSION,
     MIN_SIGN_CLASSES,
@@ -237,8 +238,11 @@ def _validate_split(sessions, train_names, test_names):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-dir", type=Path, default=SESSION_DIR)
-    parser.add_argument("--lagged-motion", action="store_true",
+    motion = parser.add_mutually_exclusive_group()
+    motion.add_argument("--lagged-motion", action="store_true",
                         help="Use the paired-hand velocity estimate over 120 ms (recipe 5).")
+    motion.add_argument("--bridged-motion", action="store_true",
+                        help="Recipe 5 timing, plus filling brief tracking blips (recipe 6).")
     parser.add_argument("--signs", nargs="+", required=True, choices=DYNAMIC_SIGNS)
     parser.add_argument("--require-both", nargs="+", default=[], choices=DYNAMIC_SIGNS,
                         help="Positive labels whose chosen variant requires two visible hands.")
@@ -267,6 +271,14 @@ def parse_args():
     return args
 
 
+def chosen_recipe(args):
+    if args.bridged_motion:
+        return BRIDGED_PAIR_RECIPE_VERSION
+    if args.lagged_motion:
+        return LAGGED_PAIR_RECIPE_VERSION
+    return PAIR_RECIPE_VERSION
+
+
 def selected_session_files(paths, args):
     files = {path.stem.removeprefix("session_"): path for path in paths}
     names = list(files)
@@ -293,11 +305,12 @@ def main():
     args = parse_args()
     paths = sorted(args.session_dir.glob("session_*.npz"))
     selected = selected_session_files(paths, args)
-    recipe = LAGGED_PAIR_RECIPE_VERSION if args.lagged_motion else PAIR_RECIPE_VERSION
+    recipe = chosen_recipe(args)
     sessions = {name: load_session(args.session_dir, name, args.signs, recipe) for name in selected}
     if len({session["layout"] for session in sessions.values()}) != 1:
         raise ValueError("Choose sessions with the same hand layout for training and evaluation.")
-    if (args.require_both or args.lagged_motion) and sessions[selected[0]]["layout"] != PAIR_SHAPE:
+    paired_only = args.require_both or recipe != PAIR_RECIPE_VERSION
+    if paired_only and sessions[selected[0]]["layout"] != PAIR_SHAPE:
         raise ValueError("Paired motion options need sessions recorded with --two-hands.")
     train_names, test_names, signer_disjoint = select_split(
         sessions, args.train_sessions, args.test_sessions, args.test_signers

@@ -205,6 +205,7 @@ backend shares one host camera and gives one signing exercise at a time access t
 
 Use `--lagged-motion` when training to try the opt-in paired recipe 5. It measures
 movement over 120 ms to reduce the effect of frame-to-frame landmark jitter.
+Use `--bridged-motion` to train paired recipe 6, which uses the same timing and bridges brief gaps in hand tracking.
 Existing version 3 and 4 models retain their original segmentation. Save a candidate
 outside the live model path. To evaluate a frozen local candidate on a fresh session:
 

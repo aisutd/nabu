@@ -33,7 +33,8 @@ SIGN_RECIPE_VERSION = 3
 SIGN_FEATURE_COUNT = SEQUENCE_FRAMES * FRAME_FEATURE_COUNT
 PAIR_RECIPE_VERSION = 4
 LAGGED_PAIR_RECIPE_VERSION = 5
-PAIR_RECIPES = (PAIR_RECIPE_VERSION, LAGGED_PAIR_RECIPE_VERSION)
+BRIDGED_PAIR_RECIPE_VERSION = 6
+PAIR_RECIPES = (PAIR_RECIPE_VERSION, LAGGED_PAIR_RECIPE_VERSION, BRIDGED_PAIR_RECIPE_VERSION)
 HAND_SLOTS = ("Left", "Right")  # Detector labels on unflipped frames, not anatomical claims.
 PAIR_SHAPE = (len(HAND_SLOTS), 21, 3)
 # Two handshape/path vectors, two visibility flags, and the signed XY wrist separation.
@@ -53,6 +54,9 @@ PRE_ROLL_FRAMES = 3  # frames kept from just before motion is noticed
 MIN_SIGN_CONFIDENCE = 0.6
 MIN_SIGN_MARGIN = 0.15
 MAX_FRAME_GAP_SECONDS = 0.5
+# Recipe 6: during a movement, the detector often drops a hand or swaps its left/right label
+# for a few frames near the face or chest. Gaps up to this long are filled, not cancelled.
+MAX_TRACKING_BLIP_SECONDS = 0.5
 # After a sign ends, the hand often holds its final shape; don't read that as a letter.
 LETTERS_PAUSE_AFTER_SIGN_SECONDS = 0.6
 NO_SIGN = "no_sign"
@@ -598,7 +602,123 @@ class LaggedPairSegmenter(PairMotionSegmenter):
         self.history.append(self.previous)
 
 
+def visible_slots(points):
+    """Return one True/False per detector slot: is that hand in this paired frame?"""
+    return ~np.isnan(points).all(axis=(1, 2))
+
+
+def fill_tracking_gaps(segment, kept_slots):
+    """Blank hands outside the movement and interpolate kept hands across short gaps.
+
+    Straight-line filling is a guess, but a gap is at most MAX_TRACKING_BLIP_SECONDS long,
+    so the guess is short. Returns None if a kept hand never appears at all.
+    """
+    segment = np.array(segment, dtype=np.float64, copy=True)
+    frames = np.arange(len(segment))
+    for slot, kept in enumerate(kept_slots):
+        if not kept:
+            segment[:, slot] = np.nan
+            continue
+        seen = np.isfinite(segment[:, slot]).all(axis=(1, 2))
+        if not seen.any():
+            return None
+        values = segment[:, slot].reshape(len(segment), -1)
+        for column in range(values.shape[1]):
+            values[~seen, column] = np.interp(frames[~seen], frames[seen], values[seen, column])
+        segment[:, slot] = values.reshape(len(segment), *PAIR_SHAPE[1:])
+    return segment
+
+
+class BridgedPairSegmenter(LaggedPairSegmenter):
+    """Recipe 6: recipe 5's timing, but a started movement survives brief tracking blips.
+
+    The hands visible when the movement starts are the movement's hands. While moving, a
+    lone hand relabelled into the other slot is moved back, an extra hand is ignored, and a
+    missing hand is filled in when the movement ends. A blip longer than
+    MAX_TRACKING_BLIP_SECONDS still cancels. At rest, behaviour is unchanged from recipe 5.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.movement_slots = None
+        self.blip_since = None
+
+    def update(self, points, now):
+        if not self.moving:
+            return super().update(points, now)
+        self.last_rejection = None
+        if not np.isfinite(now) or now <= self.last_time or (
+            now - self.last_time > MAX_FRAME_GAP_SECONDS
+        ):
+            self.cancel("interrupted")
+            self.last_time = now if np.isfinite(now) else None
+            return None
+        self.last_time = now
+        frame = self._frame_for_movement(points)
+        if self._has_movement_hands(frame):
+            self.blip_since = None
+            self._update_speed(frame, now)
+        elif self.blip_since is None:
+            self.blip_since = now
+        elif now - self.blip_since > MAX_TRACKING_BLIP_SECONDS:
+            self.cancel("tracking_lost")
+            return None
+        self.frames.append(frame)
+        return self._watch_for_end(now)
+
+    def _frame_for_movement(self, points):
+        """Return a paired frame holding only the movement's hands; missing ones stay NaN."""
+        if points is None or np.shape(points) != PAIR_SHAPE:
+            return np.full(PAIR_SHAPE, np.nan)
+        frame = np.array(points, dtype=np.float64, copy=True)
+        for slot, hand in enumerate(frame):
+            if not usable_hand(hand):
+                frame[slot] = np.nan
+        seen = visible_slots(frame)
+        wanted = self.movement_slots
+        if wanted.sum() == 1 and seen.sum() == 1 and not (seen & wanted).any():
+            frame = frame[::-1].copy()  # the same lone hand, given the other label
+        frame[~wanted] = np.nan
+        return frame
+
+    def _has_movement_hands(self, frame):
+        return bool(visible_slots(frame)[self.movement_slots].all())
+
+    def _watch_for_start(self, points, now):
+        super()._watch_for_start(points, now)
+        if self.moving:
+            self.movement_slots = visible_slots(points)
+            self.blip_since = None
+
+    def _update_speed(self, points, now):
+        """Like recipe 5, but measure only hands present at both ends of the interval."""
+        cutoff = now - self.lag_seconds
+        while len(self.history) > 1 and self.history[1][1] <= cutoff:
+            self.history.popleft()
+        if self.history:
+            before, started = self.history[0]
+            shared = visible_slots(points) & visible_slots(before)
+            if shared.any():
+                moved = max(MotionSegmenter._distance(points[slot], before[slot])
+                            for slot in np.flatnonzero(shared))
+                self.speed = moved / (now - started)
+        self.previous = points, now
+        self.history.append(self.previous)
+
+    def _finish(self):
+        kept_slots = self.movement_slots
+        segment = super()._finish()
+        if segment is None:
+            return None
+        filled = fill_tracking_gaps(segment, kept_slots)
+        if filled is None:
+            self.last_rejection = "tracking_lost"
+        return filled
+
+
 def sign_segmenter(recipe):
+    if recipe == BRIDGED_PAIR_RECIPE_VERSION:
+        return BridgedPairSegmenter()
     if recipe == LAGGED_PAIR_RECIPE_VERSION:
         return LaggedPairSegmenter()
     return PairMotionSegmenter() if recipe == PAIR_RECIPE_VERSION else MotionSegmenter()
