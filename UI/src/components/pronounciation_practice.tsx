@@ -3,6 +3,7 @@ import { listPracticeWords } from '../api/pronounciation'
 import type { PracticeWord } from '../api/pronounciation'
 import { dayKey, practiceStreak, pronunciationProgressKey, readPracticeHistory } from '../data/pronunciation_progress'
 import SpeakingActivity from './speaking/SpeakingActivity'
+import ListenControls from './speaking/ListenControls'
 
 type Mode = 'guided' | 'independent' | 'read-aloud' | 'free'
 
@@ -16,67 +17,10 @@ const starterWords = [
 
 const playbackBars = [22, 42, 65, 38, 78, 100, 54, 74, 42, 62, 33, 18]
 
-function ListenControls({ word }: { word: string }) {
-  const [slow, setSlow] = useState(false)
-  const [playing, setPlaying] = useState(false)
-  const [error, setError] = useState('')
-  const currentSpeech = useRef<SpeechSynthesisUtterance | null>(null)
-
-  useEffect(() => () => {
-    if (currentSpeech.current) {
-      currentSpeech.current = null
-      window.speechSynthesis.cancel()
-    }
-  }, [])
-
-  function listen() {
-    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-      setError('Audio playback is unavailable in this browser.')
-      return
-    }
-    const synth = window.speechSynthesis
-    const utterance = new SpeechSynthesisUtterance(word)
-    utterance.lang = 'en-US'
-    utterance.rate = slow ? 0.65 : 1
-    const voices = synth.getVoices().filter((voice) => voice.lang.toLowerCase() === 'en-us')
-    utterance.voice = voices.find((voice) => voice.localService) ?? voices[0] ?? null
-    function finish() {
-      if (currentSpeech.current !== utterance) return false
-      currentSpeech.current = null
-      setPlaying(false)
-      return true
-    }
-    utterance.onend = finish
-    utterance.onerror = () => {
-      if (finish()) setError('Could not play the word. Check that an English voice is available on this device.')
-    }
-    currentSpeech.current = utterance
-    synth.cancel()
-    setError('')
-    setPlaying(true)
-    synth.speak(utterance)
-  }
-
-  return (
-    <div className="min-w-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={listen}
-          className="flex min-h-12 items-center gap-2 rounded-lg bg-primary px-5 font-bold text-primary-foreground hover:bg-primary/90">
-          <span aria-hidden="true" className="text-xs">▶</span>{playing ? 'Play again' : 'Listen'}
-        </button>
-        <button type="button" aria-pressed={slow} onClick={() => setSlow(!slow)}
-          className="min-h-12 rounded-lg border bg-card px-4 text-sm font-bold text-secondary-foreground aria-pressed:border-primary aria-pressed:text-primary">
-          Slow
-        </button>
-      </div>
-      {error && <p className="mt-2 text-sm text-destructive" role="status">{error}</p>}
-    </div>
-  )
-}
-
 export default function PronunciationPractice() {
   const [references, setReferences] = useState<PracticeWord[]>([])
   const [referenceStatus, setReferenceStatus] = useState<'loading' | 'ready' | 'offline'>('loading')
+  const wordIndex = useRef<HTMLDetailsElement>(null)
   const [selected, setSelected] = useState(starterWords[0].id)
   const [mode, setMode] = useState<Mode>('guided')
   const [busy, setBusy] = useState(false)
@@ -119,7 +63,7 @@ export default function PronunciationPractice() {
     ...starterWords,
     ...references.filter((item) => !starterWords.some((word) => word.id === item.id))
       .map((item) => ({ id: item.id, word: item.word, ipa: '', cue: 'Listen to the word, then say it at a comfortable pace.' })),
-  ]
+  ].sort((first, second) => first.word.localeCompare(second.word, 'en'))
   const active = words.find((word) => word.id === selected) ?? words[0]
   const reference = references.find((item) => item.id === active.id) ?? null
   const practiced = new Set(Object.values(history).flat())
@@ -131,6 +75,13 @@ export default function PronunciationPractice() {
     date.setDate(date.getDate() - (6 - index))
     return date
   })
+
+  function closeWordIndex() {
+    const index = wordIndex.current
+    if (!index?.open) return
+    index.open = false
+    index.querySelector('summary')?.focus()
+  }
 
   function markPractice() {
     const date = new Date()
@@ -220,22 +171,58 @@ export default function PronunciationPractice() {
             </select>
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" aria-label="Choose a practice word">
-          {words.map((word) => {
-            const done = practiced.has(word.id)
-            return (
-              <button key={word.id} type="button" aria-pressed={!free && active.id === word.id} disabled={busy}
-                onClick={() => {
-                  setSelected(word.id)
-                  if (free) setMode('guided')
-                }}
-                className="flex min-h-14 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border bg-card px-3 text-left font-heading text-xl font-medium shadow-card hover:border-primary aria-pressed:border-primary aria-pressed:border-2 aria-pressed:bg-primary/10 disabled:opacity-50">
-                {word.word}
-                {done && <span className="grid size-5 shrink-0 place-items-center rounded-full bg-success/20 text-xs text-foreground"><span aria-hidden="true">✓</span><span className="sr-only">Practiced</span></span>}
-              </button>
-            )
-          })}
-        </div>
+        <details
+          ref={wordIndex}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && wordIndex.current?.open) {
+              event.preventDefault()
+              closeWordIndex()
+            }
+          }}
+          className="group max-w-xl overflow-hidden rounded-xl border bg-card shadow-card"
+        >
+          <summary
+            aria-disabled={busy}
+            onClick={(event) => { if (busy) event.preventDefault() }}
+            className="flex min-h-16 cursor-pointer list-none items-center gap-3 bg-secondary px-4 hover:bg-accent/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-open:border-b aria-disabled:cursor-default aria-disabled:opacity-50 [&::-webkit-details-marker]:hidden"
+          >
+            <span aria-hidden="true" className="relative block size-7 shrink-0 rounded-md border-2 border-primary bg-card">
+              <span className="absolute -top-1.5 left-1 right-1 flex justify-between">
+                <span className="h-2 w-0.5 rounded-full bg-primary" />
+                <span className="h-2 w-0.5 rounded-full bg-primary" />
+              </span>
+              <span className="absolute inset-x-0 top-1.5 border-t-2 border-primary" />
+              <span className="absolute inset-x-1.5 bottom-1.5 h-1 rounded-sm bg-primary/45" />
+            </span>
+            <span className="font-heading text-lg font-medium">Word index</span>
+            <span className="ml-auto text-sm font-bold text-muted-foreground">{free ? 'Choose a word' : active.word}</span>
+            <span aria-hidden="true" className="size-2 shrink-0 -translate-y-0.5 rotate-45 border-b-2 border-r-2 border-muted-foreground group-open:translate-y-0.5 group-open:rotate-225" />
+          </summary>
+          <ul aria-label="Practice words in alphabetical order" className="grid max-h-72 grid-cols-3 gap-1.5 overflow-y-auto p-3 sm:grid-cols-5">
+            {words.map((word) => (
+              <li key={word.id}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={!free && active.id === word.id}
+                  onClick={() => {
+                    setSelected(word.id)
+                    if (free) setMode('guided')
+                    closeWordIndex()
+                  }}
+                  className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border bg-secondary px-1 font-semibold hover:border-primary focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary disabled:opacity-50"
+                >
+                  {word.word}
+                  {practiced.has(word.id) && (
+                    <span className="grid size-4 shrink-0 place-items-center rounded-full border border-success bg-success/20 text-[0.625rem] font-bold leading-none text-foreground">
+                      <span aria-hidden="true">✓</span><span className="sr-only">Practiced</span>
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       </section>
       <SpeakingActivity
         key={`${mode}:${active.id}`}

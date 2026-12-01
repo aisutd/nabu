@@ -8,6 +8,7 @@ venv/
 
 # Keep local captures, training data and development files outside the image.
 artifacts/
+Nabu_English_100_Reference_Videos*.zip
 **/.claude/
 **/.codex/
 CLAUDE.md

@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 from fastapi import BackgroundTasks, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from .learner_feedback import learner_feedback
-from .speaking import stage_reference
+from .speaking import CURATED_REFERENCE_WORDS, stage_reference
 
 from pronounciation.training.mouth_training import MouthEncoder
 from pronounciation.datasets.preprocess_recordings import normalize_landmarks, resample_sequence
@@ -42,11 +42,16 @@ MAX_WORD_SECONDS = 5.0
 REFERENCE_DIR = Path(__file__).resolve().parents[1] / "test_data" / "video"
 REFERENCE_FILES = {word: f"{word}_browser.mp4" for word in ("bad", "back", "bail", "june")}
 REFERENCE_FILES["kent"] = "Kent_browser.mp4"
+CURATED_REFERENCE_DIR = Path(__file__).resolve().parents[1] / "reference_videos"
+REFERENCE_FILES.update({word: CURATED_REFERENCE_DIR / f"{word}.mp4" for word in CURATED_REFERENCE_WORDS})
 
 
 def practice_library():
     return [
-        {"id": word, "word": word, "has_audio": False, "video_url": f"/practice/{word}/video"}
+        {
+            "id": word, "word": word, "has_audio": False, "video_url": f"/practice/{word}/video",
+            **({"source": "confusable-100"} if word in CURATED_REFERENCE_WORDS else {}),
+        }
         for word, filename in REFERENCE_FILES.items()
         if (REFERENCE_DIR / filename).is_file()
     ]

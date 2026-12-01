@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pronounciation.service import api
 from pronounciation.service.learner_feedback import learner_feedback
+from pronounciation.service.speaking import CURATED_REFERENCE_WORDS
 
 
 class LearnerWorkflowTests(unittest.TestCase):
@@ -58,7 +59,9 @@ class LearnerWorkflowTests(unittest.TestCase):
             Path(directory, "june_browser.mp4").write_bytes(b"demo")
             with patch.object(api, "REFERENCE_DIR", Path(directory)):
                 words = self.client.get("/practice").json()
-                self.assertEqual([item["word"] for item in words], ["june"])
+                self.assertEqual([item["word"] for item in words if not item.get("source")], ["june"])
+                curated = [item["word"] for item in words if item.get("source") == "confusable-100"]
+                self.assertEqual(curated, list(CURATED_REFERENCE_WORDS))
                 self.assertFalse(words[0]["has_audio"])
                 self.assertEqual(self.client.get("/practice/june/video").content, b"demo")
                 self.assertEqual(self.client.get("/practice/bad/video").status_code, 404)

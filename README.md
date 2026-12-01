@@ -81,6 +81,7 @@ The Python requirements cover both pronunciation and handwriting, including thei
 | MediaPipe face landmarker | `pronounciation/models/face_landmarker.task` | Required for mouth analysis; excluded from Git. |
 | MediaPipe face detector | `pronounciation/models/blaze_face_full_range.tflite` | Required for mouth analysis; excluded from Git. |
 | Neural checkpoint | `pronounciation/nabu_multivsr_overnight_b0050.pt` | Included in this repository; select it with the environment variable below. |
+| Curated reference videos | `pronounciation/reference_videos/` | 20 H.264 MP4s ship with the backend for Pronunciation and five speaking lessons. |
 | Demo reference videos | `pronounciation/test_data/video/` | The five browser-compatible clips below are included in this repository. |
 
 Obtain the MediaPipe assets separately from the project/model source and place them at the paths above. Normal multiple-choice and sentence lessons do not need them.
@@ -94,6 +95,10 @@ bail_browser.mp4
 june_browser.mp4
 Kent_browser.mp4
 ```
+
+The 20 curated clips are from Confusable-100 Lipreading by diddmstjr. They were resized and re-encoded as H.264 MP4s and are silent. Learners can use **Listen** to hear a browser-generated English pronunciation. The clips are licensed under CC BY-NC-SA 4.0 for noncommercial use. [Dataset](https://huggingface.co/datasets/diddmstjr/confusable-100-lipreading) · [License](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+
+For a demo, open **Pronunciation**, select **With visual reference**, and choose **ball**. In **Lessons → Foundations → Say it aloud**, the same clip follows the three original prompts. Four more words each follow the original prompts in **Say an introduction**, **Say a request**, **Say your routine**, and **Say a café order**. Learners who have already completed those lessons can replay them from the lesson summary.
 
 Only installed reference files appear in the practice library. The current demo clips are silent visual references and are labeled accordingly; conversion cannot add missing audio.
 

@@ -98,6 +98,7 @@ export type PracticeWord = {
   id: string
   word: string
   has_audio: boolean
+  source?: 'confusable-100'
   video_url: string
 }
 

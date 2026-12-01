@@ -16,10 +16,18 @@ from ..analysis.video_input import prepare_wav
 
 speech_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="speaking-speech")
 
+CURATED_REFERENCE_WORDS = (
+    "ball", "bat", "bell", "blue",
+    "boy", "brave", "bright", "black",
+    "book", "box", "brush", "boot",
+    "bed", "bike", "boat", "bank",
+    "bake", "bean", "boil", "bread",
+)
+
 # Small server-owned exercise registry. Replace with the lesson database when available.
 EXERCISES = {
     f"say-{word}": {"expected_text": word, "capture": "video", "reference_word": word}
-    for word in ("bad", "back", "bail", "june", "kent")
+    for word in ("bad", "back", "bail", "june", "kent", *CURATED_REFERENCE_WORDS)
 }
 
 

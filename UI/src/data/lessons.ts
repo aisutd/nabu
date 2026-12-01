@@ -170,9 +170,9 @@ function write(id: string, prompt: string, answers: string[], explanation: strin
   return { id, kind: 'text', prompt, answers, explanation, retryHint }
 }
 
-function say(word: string): Question {
+function say(word: string, showReference = false): Question {
   const exerciseId = `say-${word.toLowerCase().replaceAll(' ', '-')}`
-  return { id: exerciseId, kind: 'speaking', prompt: `Say “${word}” clearly.`, exerciseId, word, showReference: false }
+  return { id: exerciseId, kind: 'speaking', prompt: `Say “${word}” clearly.`, exerciseId, word, showReference }
 }
 
 function writeLetter(word: string, letter: string): Question {
@@ -443,6 +443,14 @@ const vocabularyQuestions: Record<string, Question[]> = {
   ],
 }
 
+const pronunciationWords: Record<string, string[]> = {
+  'say-it-aloud': ['ball', 'bat', 'bell', 'blue'],
+  'say-an-introduction': ['boy', 'brave', 'bright', 'black'],
+  'say-a-request': ['book', 'box', 'brush', 'boot'],
+  'say-your-routine': ['bed', 'bike', 'boat', 'bank'],
+  'say-a-cafe-order': ['bake', 'bean', 'boil', 'bread'],
+}
+
 export const lessonUnits = [
   { title: 'Foundations', goal: 'Recognize, build, and practice your first words.', lessons: foundationsWithReview },
   { title: 'Introduce yourself', goal: 'Greet someone, give your name, and ask for theirs.', lessons: introduceYourself },
@@ -453,8 +461,11 @@ export const lessonUnits = [
 ].map((unit) => ({
   ...unit,
   lessons: unit.lessons.map((lesson) => {
-    const extra = vocabularyQuestions[lesson.id]
-    return extra ? { ...lesson, previousQuestionCount: lesson.questions.length, questions: [...lesson.questions, ...extra] } : lesson
+    const extra = [
+      ...(vocabularyQuestions[lesson.id] ?? []),
+      ...(pronunciationWords[lesson.id] ?? []).map((word) => say(word, true)),
+    ]
+    return extra.length ? { ...lesson, previousQuestionCount: lesson.questions.length, questions: [...lesson.questions, ...extra] } : lesson
   }),
 }))
 

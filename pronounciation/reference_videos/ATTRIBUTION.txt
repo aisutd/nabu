@@ -1,0 +1,8 @@
+Confusable-100 Lipreading by diddmstjr
+Source: https://huggingface.co/datasets/diddmstjr/confusable-100-lipreading
+Revision: 3bdd77e08d8ef3b2607464484a5a3b1884c38b5f
+License: CC BY-NC-SA 4.0
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+Nabu selected 20 recordings, renamed the files by word, resized them to 1280 pixels
+wide, and re-encoded them as H.264 MP4 for browser playback. The clips are silent.
