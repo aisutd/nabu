@@ -5,10 +5,11 @@ import { climbPosition, firstUnfinishedRank, rankPrerequisite } from '../data/le
 import { parseProgress } from '../data/lesson_progress'
 import { courseLessons, courseProgressKeys } from '../data/courses'
 import { readPracticeProgress } from '../data/asl_catalog'
+import { announceShopChange, readShop, saveShop, takeBuckets } from '../data/shop'
 import type { ProgressMap } from '../data/lesson_progress'
 import {
-  applyAbsence, awayScreenToShow, daysBetween, lastActiveDay, localDay, markScreenSeen,
-  pendingRefresh, readTimeAway, saveTimeAway, tabletMood,
+  applyAbsence, awayScreenToShow, bucketsUsedSince, daysBetween, lastActiveDay, localDay, markScreenSeen,
+  pendingRefresh, readTimeAway, saveTimeAway, tabletMood, weeksCovered,
 } from '../data/time_away'
 import type { TimeAwayState } from '../data/time_away'
 
@@ -35,13 +36,21 @@ function activeDaysFrom(progress: ProgressMap) {
 }
 
 // Done while reading the first state, not in an effect, and safe to repeat: an absence
-// adds its levels once, however many times the app is opened during it.
+// adds its levels once, however many times the app is opened during it. Water buckets from
+// the shop cover levels first, and are taken off the shop only when one was really used.
 function stateAfterAbsence(progress: ProgressMap, lastActive: string | null, today: string): TimeAwayState {
   const before = readTimeAway()
+  const shop = readShop()
   const finishedInOrder = availableLessons.filter((lesson) => progress[lesson.id]?.completed).map((lesson) => lesson.id)
   const maxLevels = climbPosition(progress, learningDashboard(progress).next?.id).band.total
-  const after = applyAbsence(before, { lastActive, today, finishedInOrder, progress, maxLevels, now: new Date() })
-  if (after !== before) saveTimeAway(after)
+  const after = applyAbsence(before, { lastActive, today, finishedInOrder, progress, maxLevels, bucketsHeld: shop.buckets, now: new Date() })
+  if (after === before) return before
+  const usedBuckets = bucketsUsedSince(before, after)
+  // Buckets are taken first: if that can't be saved, the absence isn't saved either, and is
+  // simply worked out again next visit, so no bucket is spent twice or for free.
+  if (usedBuckets > 0 && !saveShop(takeBuckets(shop, usedBuckets))) return before
+  saveTimeAway(after)
+  if (usedBuckets > 0) announceShopChange()
   return after
 }
 
@@ -65,8 +74,12 @@ export default function useTimeAway(progress: ProgressMap) {
     setScreen(null)
   }
 
+  const covered = weeksCovered(state, lastActive)
+
   return {
-    mood: tabletMood(activeDays, today, pending.length),
+    mood: tabletMood(activeDays, today, pending.length, covered),
+    // Weeks of this absence water buckets covered, for the "oh no" screen to mention.
+    bucketsUsed: covered,
     daysAway: lastActive ? daysBetween(lastActive, today) : 0,
     hasPractised: lastActive !== null,
     refreshLessons,

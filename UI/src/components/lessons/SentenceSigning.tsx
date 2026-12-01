@@ -48,9 +48,9 @@ function problemText(problem: SigningProblem, activity: DraftActivity, fingerspe
 }
 
 function WordChip({ word }: { word: DraftWord }) {
-  // Blue fill, a ✓ and the words "recognized" / "not yet": colour is never the only signal.
+  // Red fill, a ✓ and the words "recognized" / "not yet": colour is never the only signal.
   return (
-    <li className={`flex min-h-12 items-center gap-2 rounded-lg border-2 px-4 py-2 font-heading text-xl font-semibold ${word.matched ? 'border-water-surface bg-water' : 'border-dashed bg-card'}`}>
+    <li className={`flex min-h-12 items-center gap-2 rounded-lg border-2 px-4 py-2 font-heading text-xl font-semibold ${word.matched ? 'border-progress-fill-edge bg-progress-fill text-progress-fill-foreground' : 'border-dashed bg-card'}`}>
       {word.matched && <span aria-hidden="true">✓</span>}
       {word.text}
       <span className="sr-only">{word.matched ? ', recognized' : ', not yet recognized'}</span>

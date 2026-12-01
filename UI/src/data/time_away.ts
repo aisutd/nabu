@@ -13,11 +13,17 @@ export type AwayMood = 'dried' | 'cracked'
 export type RefreshEntry = { lessonId: string; addedAt: string }
 // absenceFrom: the last practice day before the absence being handled, so each absence is
 // counted once. seenMood: the worst "oh no" screen already shown for that absence.
-export type TimeAwayState = { refresh: RefreshEntry[]; absenceFrom: string | null; levelsApplied: number; seenMood: AwayMood | null }
+// bucketsUsed: water buckets from the shop that covered a week of this absence instead of a
+// lesson going on the refresh list.
+export type TimeAwayState = { refresh: RefreshEntry[]; absenceFrom: string | null; levelsApplied: number; seenMood: AwayMood | null; bucketsUsed: number }
 type LessonRun = { completed: boolean; attempts: { createdAt: string }[] }
 
 export function emptyTimeAway(): TimeAwayState {
-  return { refresh: [], absenceFrom: null, levelsApplied: 0, seenMood: null }
+  return { refresh: [], absenceFrom: null, levelsApplied: 0, seenMood: null, bucketsUsed: 0 }
+}
+
+function wholeCount(value: unknown): number {
+  return Number.isInteger(value) && (value as number) > 0 ? (value as number) : 0
 }
 
 export function parseTimeAway(raw: string | null): TimeAwayState {
@@ -30,8 +36,9 @@ export function parseTimeAway(raw: string | null): TimeAwayState {
     return {
       refresh,
       absenceFrom: typeof value.absenceFrom === 'string' ? value.absenceFrom : null,
-      levelsApplied: Number.isInteger(value.levelsApplied) && (value.levelsApplied as number) > 0 ? (value.levelsApplied as number) : 0,
+      levelsApplied: wholeCount(value.levelsApplied),
       seenMood: value.seenMood === 'dried' || value.seenMood === 'cracked' ? value.seenMood : null,
+      bucketsUsed: wholeCount(value.bucketsUsed),
     }
   } catch {
     return emptyTimeAway()
@@ -79,21 +86,27 @@ type AbsenceInput = {
   progress: Record<string, LessonRun | undefined>
   // At most one rank's worth of levels per absence, so a long break never feels like starting over.
   maxLevels: number
+  // Water buckets waiting in the shop. Each one covers a level this absence would cost.
+  bucketsHeld?: number
   now: Date
 }
 
-// Adds the levels this absence owes, once. Safe to run on every visit.
+// Adds the levels this absence owes, once. Safe to run on every visit. Buckets cover the
+// levels first; they're only used when a lesson would otherwise go on the refresh list.
 export function applyAbsence(state: TimeAwayState, input: AbsenceInput): TimeAwayState {
-  const { lastActive, today, finishedInOrder, progress, maxLevels, now } = input
+  const { lastActive, today, finishedInOrder, progress, maxLevels, bucketsHeld = 0, now } = input
   if (!lastActive) return state
   const owed = Math.min(Math.floor(daysBetween(lastActive, today) / daysPerLevel), maxLevels)
   const sameAbsence = state.absenceFrom === lastActive
   const applied = sameAbsence ? state.levelsApplied : 0
-  if (owed <= applied) return sameAbsence ? state : { ...state, absenceFrom: lastActive, levelsApplied: 0, seenMood: null }
+  const usedBefore = sameAbsence ? state.bucketsUsed : 0
+  if (owed <= applied) return sameAbsence ? state : { ...state, absenceFrom: lastActive, levelsApplied: 0, seenMood: null, bucketsUsed: 0 }
   const pendingIds = new Set(pendingRefresh(state, progress).map((entry) => entry.lessonId))
-  const newEntries = [...finishedInOrder].reverse()
-    .filter((lessonId) => !pendingIds.has(lessonId))
-    .slice(0, owed - applied)
+  const candidates = [...finishedInOrder].reverse().filter((lessonId) => !pendingIds.has(lessonId))
+  const levelsToRefresh = Math.min(owed - applied, candidates.length)
+  const coveredByBuckets = Math.min(bucketsHeld, levelsToRefresh)
+  const newEntries = candidates
+    .slice(0, levelsToRefresh - coveredByBuckets)
     .map((lessonId) => ({ lessonId, addedAt: now.toISOString() }))
   // Mended entries are dropped here, so the saved list stays short.
   const stillPending = state.refresh.filter((entry) => pendingIds.has(entry.lessonId))
@@ -102,7 +115,24 @@ export function applyAbsence(state: TimeAwayState, input: AbsenceInput): TimeAwa
     absenceFrom: lastActive,
     levelsApplied: owed,
     seenMood: sameAbsence ? state.seenMood : null,
+    bucketsUsed: usedBefore + coveredByBuckets,
   }
+}
+
+// How many buckets this update used, so the shop can take them off what's left.
+export function bucketsUsedSince(before: TimeAwayState, after: TimeAwayState): number {
+  const earlier = before.absenceFrom === after.absenceFrom ? before.bucketsUsed : 0
+  return Math.max(0, after.bucketsUsed - earlier)
+}
+
+// Weeks of the current absence that buckets kept the tablet from cracking.
+export function weeksCovered(state: TimeAwayState, lastActive: string | null): number {
+  return lastActive !== null && state.absenceFrom === lastActive ? state.bucketsUsed : 0
+}
+
+// Each covered week pushes cracking back by another week.
+function crackedAfter(coveredWeeks: number): number {
+  return daysPerLevel * (coveredWeeks + 1)
 }
 
 // ---- Moods ----
@@ -114,12 +144,12 @@ function cameBackToday(activeDays: string[], today: string): boolean {
   return activeDays.includes(today) && previous !== null && daysBetween(previous, today) >= driedAfterDays
 }
 
-export function tabletMood(activeDays: string[], today: string, pendingCount: number): TabletMood {
+export function tabletMood(activeDays: string[], today: string, pendingCount: number, coveredWeeks = 0): TabletMood {
   if (pendingCount > 0) return 'cracked'
   const lastActive = lastActiveDay(activeDays)
   if (!lastActive) return 'soft'
   const away = daysBetween(lastActive, today)
-  if (away >= daysPerLevel) return 'cracked'
+  if (away >= crackedAfter(coveredWeeks)) return 'cracked'
   if (away >= driedAfterDays) return 'dried'
   return cameBackToday(activeDays, today) ? 'rehydrated' : 'soft'
 }
@@ -130,14 +160,16 @@ const moodWeight: Record<AwayMood, number> = { dried: 1, cracked: 2 }
 export function awayScreenToShow(state: TimeAwayState, lastActive: string | null, today: string): AwayMood | null {
   if (!lastActive) return null
   const away = daysBetween(lastActive, today)
-  const mood: AwayMood | null = away >= daysPerLevel ? 'cracked' : away >= driedAfterDays ? 'dried' : null
+  const cracked = away >= crackedAfter(weeksCovered(state, lastActive))
+  const mood: AwayMood | null = cracked ? 'cracked' : away >= driedAfterDays ? 'dried' : null
   if (!mood) return null
   const alreadySeen = state.absenceFrom === lastActive && state.seenMood !== null && moodWeight[state.seenMood] >= moodWeight[mood]
   return alreadySeen ? null : mood
 }
 
 export function markScreenSeen(state: TimeAwayState, lastActive: string, mood: AwayMood): TimeAwayState {
-  return { ...state, absenceFrom: lastActive, seenMood: mood, levelsApplied: state.absenceFrom === lastActive ? state.levelsApplied : 0 }
+  const sameAbsence = state.absenceFrom === lastActive
+  return { ...state, absenceFrom: lastActive, seenMood: mood, levelsApplied: sameAbsence ? state.levelsApplied : 0, bucketsUsed: sameAbsence ? state.bucketsUsed : 0 }
 }
 
 // ---- Storage (blocked storage means the penalty simply isn't saved, never a crash) ----

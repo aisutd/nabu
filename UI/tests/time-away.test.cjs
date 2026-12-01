@@ -88,7 +88,7 @@ test('the "oh no" screen shows once per absence, and again only when it gets wor
 
 test('saved data survives bad values', () => {
   for (const raw of [null, '', 'oops', '[]', '{"refresh":"x","levelsApplied":-3,"seenMood":"angry"}']) {
-    assert.deepEqual(plain(away.parseTimeAway(raw)), { refresh: [], absenceFrom: null, levelsApplied: 0, seenMood: null })
+    assert.deepEqual(plain(away.parseTimeAway(raw)), { refresh: [], absenceFrom: null, levelsApplied: 0, seenMood: null, bucketsUsed: 0 })
   }
   assert.equal(away.lastActiveDay(['2026-11-03', '2026-11-12', '2026-11-07']), '2026-11-12')
   assert.equal(away.daysBetween('2026-11-01', '2026-11-08'), 7)
@@ -109,4 +109,40 @@ test('practising ASL CUP counts as activity, but an English CUP refresh stays ou
   const activeDays = ['2026-11-01', today]
   assert.equal(away.daysBetween(away.lastActiveDay(activeDays), today), 0)
   assert.equal(away.tabletMood(activeDays, today, away.pendingRefresh(state, englishProgress).length), 'cracked')
+})
+
+test('a water bucket covers a week away instead of a refresh lesson, and is used only once', () => {
+  const input = (days, bucketsHeld) => ({ lastActive: start, today: dayAfterStart(days), finishedInOrder, progress, maxLevels: 10, bucketsHeld, now: new Date('2026-11-20T09:00:00Z') })
+  const fresh = away.emptyTimeAway()
+  // Under a week away, nothing is owed, so the bucket stays in the shop.
+  assert.equal(away.applyAbsence(fresh, input(6, 1)).bucketsUsed, 0)
+  const week = away.applyAbsence(fresh, input(7, 1))
+  assert.equal(week.refresh.length, 0)
+  assert.equal(away.bucketsUsedSince(fresh, week), 1)
+  // Opening the app again during the same absence uses nothing more.
+  assert.equal(away.bucketsUsedSince(week, away.applyAbsence(week, input(7, 0))), 0)
+  // A second week with no bucket left costs the most recent lesson.
+  const twoWeeks = away.applyAbsence(week, input(14, 0))
+  assert.deepEqual(plain(twoWeeks.refresh.map((entry) => entry.lessonId)), ['l4'])
+  assert.equal(twoWeeks.bucketsUsed, 1)
+  // Two buckets cover two weeks; a third week still costs a lesson.
+  const threeWeeks = away.applyAbsence(fresh, input(21, 2))
+  assert.equal(threeWeeks.bucketsUsed, 2)
+  assert.equal(threeWeeks.refresh.length, 1)
+})
+
+test('a bucket is not wasted when there is nothing to refresh', () => {
+  const nothingFinished = away.applyAbsence(away.emptyTimeAway(), { lastActive: start, today: dayAfterStart(14), finishedInOrder: [], progress: {}, maxLevels: 10, bucketsHeld: 2, now: new Date() })
+  assert.equal(nothingFinished.bucketsUsed, 0)
+})
+
+test('covered weeks keep the tablet dried instead of cracked, and the screen matches', () => {
+  assert.equal(away.tabletMood([start], dayAfterStart(7), 0, 1), 'dried')
+  assert.equal(away.tabletMood([start], dayAfterStart(13), 0, 1), 'dried')
+  assert.equal(away.tabletMood([start], dayAfterStart(14), 0, 1), 'cracked')
+  const covered = { ...away.emptyTimeAway(), absenceFrom: start, levelsApplied: 1, bucketsUsed: 1 }
+  assert.equal(away.weeksCovered(covered, start), 1)
+  assert.equal(away.weeksCovered(covered, dayAfterStart(20)), 0, 'a new absence starts uncovered')
+  assert.equal(away.awayScreenToShow(covered, start, dayAfterStart(8)), 'dried')
+  assert.equal(away.awayScreenToShow(covered, start, dayAfterStart(14)), 'cracked')
 })

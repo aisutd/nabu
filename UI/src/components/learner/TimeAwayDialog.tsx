@@ -4,32 +4,40 @@ import { lessonHref } from '../../data/learner_dashboard'
 import type { AwayMood } from '../../data/time_away'
 import NabuMilestoneScene from './NabuMilestoneScene'
 
-type Props = { mood: AwayMood; daysAway: number; refreshCount: number; next?: Lesson; onClose: () => void }
+type Props = { mood: AwayMood; daysAway: number; refreshCount: number; bucketsUsed: number; next?: Lesson; onClose: () => void }
 
 function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? '' : 's'}`
 }
 
+// Said only when water buckets from the shop covered part of this absence.
+function bucketNote(mood: AwayMood, bucketsUsed: number) {
+  if (bucketsUsed === 0) return ''
+  const buckets = bucketsUsed === 1 ? 'A water bucket' : `${bucketsUsed} water buckets`
+  return mood === 'dried' ? ` ${buckets} kept it from cracking.` : ` ${buckets} saved you ${plural(bucketsUsed, 'level')}.`
+}
+
 // Kind, never shaming: no streaks or failure words, one clear way back, and a close button.
-function message(mood: AwayMood, daysAway: number, refreshCount: number) {
+function message(mood: AwayMood, daysAway: number, refreshCount: number, bucketsUsed: number) {
+  const buckets = bucketNote(mood, bucketsUsed)
   if (mood === 'dried') {
-    return { title: 'Your tablet dried out a little', body: `It’s been ${plural(daysAway, 'day')}. No harm done: one lesson softens it right up.`, action: 'Continue learning' }
+    return { title: 'Your tablet dried out a little', body: `It’s been ${plural(daysAway, 'day')}.${buckets} No harm done: one lesson softens it right up.`, action: 'Continue learning' }
   }
   if (refreshCount === 0) {
-    return { title: 'Oh no, Nabu’s tablet cracked', body: `You were away ${plural(daysAway, 'day')}. One lesson starts mending it. Your clay is safe.`, action: 'Continue learning' }
+    return { title: 'Oh no, Nabu’s tablet cracked', body: `You were away ${plural(daysAway, 'day')}.${buckets} One lesson starts mending it. Your clay is safe.`, action: 'Continue learning' }
   }
   return {
     title: 'Oh no, Nabu’s tablet cracked',
-    body: `You were away ${plural(daysAway, 'day')}, so you slipped ${plural(refreshCount, 'level')}. Refresh ${plural(refreshCount, 'lesson')} to mend it. Your clay is safe.`,
+    body: `You were away ${plural(daysAway, 'day')}, so you slipped ${plural(refreshCount, 'level')}.${buckets} Refresh ${plural(refreshCount, 'lesson')} to mend it. Your clay is safe.`,
     action: 'Start refreshing',
   }
 }
 
 // The browser's own <dialog> keeps focus inside while open, closes on Esc, and puts focus
 // back where it was afterwards.
-export default function TimeAwayDialog({ mood, daysAway, refreshCount, next, onClose }: Props) {
+export default function TimeAwayDialog({ mood, daysAway, refreshCount, bucketsUsed, next, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const { title, body, action } = message(mood, daysAway, refreshCount)
+  const { title, body, action } = message(mood, daysAway, refreshCount, bucketsUsed)
 
   useEffect(() => {
     // Development runs effects twice; opening an already-open dialog would throw.

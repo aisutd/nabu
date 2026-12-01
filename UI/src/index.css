@@ -51,10 +51,16 @@
   /* Kept as its own name for the lesson map; it now matches --primary. */
   --action: var(--primary);
   --action-foreground: oklch(1 0 0);
-  /* Whitish water keeps the tile number readable; the darker surface line shows the level. */
+  /* Progress fill (tiles, done marks, recognized words): the sidebar's selected colour, so
+     "done" reads the same everywhere. White text on it measures 5.95:1; the darker edge
+     line shows the level against the cards. */
+  --progress-fill: var(--sidebar-primary);
+  --progress-fill-foreground: var(--sidebar-primary-foreground);
+  --progress-fill-edge: var(--kiln-7);
+  /* Water now appears only in the shop's water bucket art. */
   --water: oklch(0.92 0.04 220);
   --water-surface: oklch(0.62 0.11 235);
-  /* Clay balls are the currency (water is progress only). "+10" uses the edge colour: about 8:1 on cards. */
+  /* Clay balls are the currency. "+10" uses the edge colour: about 8:1 on cards. */
   --clay-ball: var(--kiln-3);
   --clay-edge: var(--kiln-6);
   --clay-highlight: var(--kiln-1);
@@ -77,7 +83,7 @@
   --climb-height: max(26rem, calc(100dvh - 12rem));
   --motion-fast: 150ms;
   --motion-banner: 380ms;
-  /* Jumping ahead: each passed tile fills with water, one after another from the bottom. */
+  /* Jumping ahead: each passed tile fills up, one after another from the bottom. */
   --motion-tile-fill: 700ms;
   --motion-tile-fill-step: 180ms;
   /* Switching course folds the skills under Lessons shut, then opens them with the new course's. */
@@ -141,8 +147,9 @@
   --color-kiln-7: var(--kiln-7);
   --color-action: var(--action);
   --color-action-foreground: var(--action-foreground);
-  --color-water: var(--water);
-  --color-water-surface: var(--water-surface);
+  --color-progress-fill: var(--progress-fill);
+  --color-progress-fill-foreground: var(--progress-fill-foreground);
+  --color-progress-fill-edge: var(--progress-fill-edge);
   --color-clay-text: var(--clay-text);
   --color-rail: var(--rail);
   --shadow-card: 0 2px 4px oklch(0.290 0.041 57.5 / 0.03), 0 8px 24px oklch(0.290 0.041 57.5 / 0.06);
@@ -840,14 +847,14 @@
   .clay-gain { animation: none; }
 }
 
-/* --fill-order is set per tile (0 = lowest), so the water rises up the climb in turn. */
+/* --fill-order is set per tile (0 = lowest), so the fill rises up the climb in turn. It's
+   revealed from the bottom rather than stretched, so the ✓ inside it never squashes. */
 @keyframes tile-fill-rise {
-  from { transform: scaleY(0); }
-  to { transform: scaleY(1); }
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0); }
 }
 
 .tile-fill-rise {
-  transform-origin: bottom;
   animation: tile-fill-rise var(--motion-tile-fill) ease-out both;
   animation-delay: calc(var(--fill-order) * var(--motion-tile-fill-step));
 }
