@@ -21,7 +21,8 @@ export type Attempt = {
     neural?: NeuralResult
   }
 }
-export type LessonProgress = { cursor: number; completed: boolean; attempts: Attempt[] }
+// `passed` is never saved: the map sets it on lessons below a rank's finished top lesson.
+export type LessonProgress = { cursor: number; completed: boolean; attempts: Attempt[]; passed?: boolean }
 export type ProgressMap = Record<string, LessonProgress>
 export const progressKey = 'nabu.english-lessons.v1'
 export const handwritingPassScore = 90

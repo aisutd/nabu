@@ -74,10 +74,45 @@ export function bandCompletedCount(band: RankBand, progress: Record<string, Less
 
 const accessBands = buildLessonMap()
 
-export function firstUnfinishedRank(progress: Record<string, LessonProgress | undefined>, claimed: Record<string, string>) {
-  return accessBands.find((band) => band.runs.some((run) => run.lessons.some(({ lesson }) =>
-    lesson.status === 'ready' && !progress[lesson.id]?.completed && !claimed[lesson.id],
-  )))
+type ProgressLookup = Record<string, LessonProgress | undefined>
+
+function readyLessonsOf(band: RankBand): Lesson[] {
+  return band.runs.flatMap((run) => run.lessons.map(({ lesson }) => lesson)).filter((lesson) => lesson.status === 'ready')
+}
+
+// Finished for climbing: completed now, or finished once (the clay ledger remembers a first
+// finish even after "Practice again" clears the run).
+function finishedOnce(lessonId: string, progress: ProgressLookup, claimed: Record<string, string>): boolean {
+  return Boolean(progress[lessonId]?.completed || claimed[lessonId])
+}
+
+// Jumping ahead: finishing the top lesson of a rank shows you know that rank, so every lesson
+// below it in the rank counts as passed. Passed lessons pay clay once (see claimPassedLessons)
+// but no run is saved for them: they're worked out each time and stay open to play properly.
+export function passedLessonIds(progress: ProgressLookup, claimed: Record<string, string>): string[] {
+  return accessBands.flatMap((band) => {
+    const lessons = readyLessonsOf(band)
+    const top = lessons.at(-1)
+    if (!top || !finishedOnce(top.id, progress, claimed)) return []
+    // The top lesson itself is never "passed": it was really finished, even if replayed since.
+    return lessons.slice(0, -1).filter((lesson) => !progress[lesson.id]?.completed).map((lesson) => lesson.id)
+  })
+}
+
+// Progress as the climb sees it: passed lessons look finished (full of water, ✓), marked `passed`.
+export function withPassedLessons(progress: ProgressLookup, claimed: Record<string, string>): Record<string, LessonProgress> {
+  const climbed: Record<string, LessonProgress> = {}
+  for (const [id, run] of Object.entries(progress)) if (run) climbed[id] = run
+  for (const id of passedLessonIds(progress, claimed)) {
+    const lesson = lessonsWithUnits().find((item) => item.lesson.id === id)?.lesson
+    climbed[id] = { cursor: lesson?.questions.length ?? 0, completed: true, attempts: progress[id]?.attempts ?? [], passed: true }
+  }
+  return climbed
+}
+
+export function firstUnfinishedRank(progress: ProgressLookup, claimed: Record<string, string>) {
+  const climbed = withPassedLessons(progress, claimed)
+  return accessBands.find((band) => readyLessonsOf(band).some((lesson) => !finishedOnce(lesson.id, climbed, claimed)))
 }
 
 export function rankPrerequisite(lessonId: string, unfinished: RankBand | undefined) {
@@ -95,6 +130,7 @@ export type TileStatus = { kind: 'start' | 'resume' | 'completed' | 'preview'; l
 
 export function tileStatus(lesson: Lesson, progress?: LessonProgress): TileStatus {
   if (lesson.status === 'coming-soon') return { kind: 'preview', label: 'Coming soon · Preview', fill: 0 }
+  if (progress?.passed) return { kind: 'completed', label: 'Passed · Review', fill: 1 }
   if (progress?.completed) return { kind: 'completed', label: 'Completed · Review', fill: 1 }
   const total = lesson.questions.length
   if (progress && progress.cursor > 0 && total > 0) {

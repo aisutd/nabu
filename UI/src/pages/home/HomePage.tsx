@@ -9,10 +9,11 @@ import { learningDashboard } from '../../data/learner_dashboard'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import useLessonProgress from '../../hooks/use_lesson_progress'
 
+// Each skill belongs to one course, matching the sidebar: the switch decides what's offered.
 const practices = [
-  { title: 'ASL', href: '#/asl', symbol: '✋', description: 'Practice fingerspelling with live feedback.', accent: 'bg-success/15' },
-  { title: 'Pronunciation', href: '#/pronunciation', symbol: 'Aa', description: 'Listen, repeat, and play back your take.', accent: 'bg-info/15 text-info' },
-  { title: 'Handwriting', href: '#/handwriting', symbol: '✎', description: 'Compare your handwriting with a reference glyph.', accent: 'bg-primary/10 text-primary' },
+  { title: 'ASL', href: '#/asl', symbol: '✋', description: 'Practice fingerspelling with live feedback.', accent: 'bg-success/15', course: 'asl' },
+  { title: 'Pronunciation', href: '#/pronunciation', symbol: 'Aa', description: 'Listen, repeat, and play back your take.', accent: 'bg-info/15 text-info', course: 'english' },
+  { title: 'Handwriting', href: '#/handwriting', symbol: '✎', description: 'Compare your handwriting with a reference glyph.', accent: 'bg-primary/10 text-primary', course: 'english' },
 ]
 
 export default function HomePage() {
@@ -46,8 +47,8 @@ export default function HomePage() {
         : <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />}
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading" className="mb-3 text-2xl font-semibold">Practice a skill</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {practices.map(({ title, href, symbol, description, accent }) => (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {practices.filter((practice) => practice.course === course).map(({ title, href, symbol, description, accent }) => (
             <a key={href} href={href} className="flex flex-col rounded-xl border bg-card p-5 shadow-card hover:bg-secondary">
               <span aria-hidden="true" className={`mb-4 grid size-10 place-items-center rounded-lg font-heading text-xl ${accent}`}>{symbol}</span>
               <h3 className="text-xl font-semibold">{title}</h3>

@@ -77,6 +77,11 @@
   --climb-height: max(26rem, calc(100dvh - 12rem));
   --motion-fast: 150ms;
   --motion-banner: 380ms;
+  /* Jumping ahead: each passed tile fills with water, one after another from the bottom. */
+  --motion-tile-fill: 700ms;
+  --motion-tile-fill-step: 180ms;
+  /* Switching course folds the skills under Lessons shut, then opens them with the new course's. */
+  --motion-accordion: 220ms;
 }
 
 @media (min-width: 40rem) {
@@ -833,4 +838,20 @@
 
 @media (prefers-reduced-motion: reduce) {
   .clay-gain { animation: none; }
+}
+
+/* --fill-order is set per tile (0 = lowest), so the water rises up the climb in turn. */
+@keyframes tile-fill-rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+.tile-fill-rise {
+  transform-origin: bottom;
+  animation: tile-fill-rise var(--motion-tile-fill) ease-out both;
+  animation-delay: calc(var(--fill-order) * var(--motion-tile-fill-step));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-fill-rise { animation: none; }
 }

@@ -1,10 +1,34 @@
+import type { CourseId } from '../../data/courses'
+
+// `courses` lists which course's menu shows the page. Skill practice sits under Lessons
+// (`under: 'lesson'`): signing for ASL, handwriting and pronunciation for English. Profile
+// isn't in the menu; it has its own footer at the bottom of the sidebar.
 export const sidebarItems = [
-  { id: 'home', label: 'Learn', href: '#/home' },
-  { id: 'lesson', label: 'Lessons', href: '#/lesson' },
-  { id: 'asl', label: 'ASL', href: '#/asl' },
-  { id: 'handwriting', label: 'Handwriting', href: '#/handwriting' },
-  { id: 'pronunciation', label: 'Pronunciation', href: '#/pronunciation' },
-  { id: 'profile', label: 'Profile', href: '#/profile' },
-] as const
+  { id: 'home', label: 'Learn', href: '#/home', courses: ['english', 'asl'] },
+  { id: 'lesson', label: 'Lessons', href: '#/lesson', courses: ['english', 'asl'] },
+  { id: 'asl', label: 'Signing Recognition', href: '#/asl', courses: ['asl'], under: 'lesson' },
+  { id: 'handwriting', label: 'Handwriting', href: '#/handwriting', courses: ['english'], under: 'lesson' },
+  { id: 'pronunciation', label: 'Pronunciation', href: '#/pronunciation', courses: ['english'], under: 'lesson' },
+  { id: 'profile', label: 'Profile', href: '#/profile', courses: [] },
+] as const satisfies readonly { id: string; label: string; href: string; courses: readonly CourseId[]; under?: string }[]
 
 export type PageId = typeof sidebarItems[number]['id'] | 'settings'
+export type SidebarEntry = typeof sidebarItems[number]
+
+function inCourse(item: SidebarEntry, course: CourseId): boolean {
+  return (item.courses as readonly CourseId[]).includes(course)
+}
+
+function isNested(item: SidebarEntry): boolean {
+  return 'under' in item
+}
+
+export function topMenuItems(course: CourseId): SidebarEntry[] {
+  return sidebarItems.filter((item) => item.id !== 'profile' && !isNested(item) && inCourse(item, course))
+}
+
+// The page you're on stays listed even if it belongs to the other course, so an old link
+// never leaves you with nothing highlighted.
+export function lessonSubItems(course: CourseId, currentPage: PageId): SidebarEntry[] {
+  return sidebarItems.filter((item) => isNested(item) && (inCourse(item, course) || item.id === currentPage))
+}

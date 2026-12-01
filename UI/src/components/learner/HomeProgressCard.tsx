@@ -2,7 +2,8 @@ import type { Lesson } from '../../data/lessons'
 import { lessons } from '../../data/lessons'
 import type { ProgressMap } from '../../data/lesson_progress'
 import { lessonHref } from '../../data/learner_dashboard'
-import { climbPosition } from '../../data/lesson_map'
+import { climbPosition, withPassedLessons } from '../../data/lesson_map'
+import { readLedger } from '../../data/clay'
 import type { TabletMood } from '../../data/time_away'
 import ClayTablet from './ClayTablet'
 import NabuPortrait from './NabuPortrait'
@@ -29,7 +30,8 @@ function tabletWords(mood: TabletMood, daysAway: number, refreshCount: number) {
 }
 
 export default function HomeProgressCard({ progress, next, mood, daysAway, hasPractised, refreshLessons }: Props) {
-  const position = climbPosition(progress, next?.id)
+  // Lessons passed by jumping ahead fill the bar too.
+  const position = climbPosition(withPassedLessons(progress, readLedger().claimed), next?.id)
   const { band, rankCount, total, nextRankName, allDone } = position
   // Lessons waiting for a refresh don't count toward the bar until they're redone: that's the slip.
   const done = position.done - refreshLessons.filter((lesson) => band.lessonIds.includes(lesson.id)).length

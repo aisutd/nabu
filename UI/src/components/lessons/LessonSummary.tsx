@@ -7,16 +7,17 @@ import { buildAslCourse, itemAfter, itemHref, itemTitle, readPracticeProgress } 
 import useAslAvailability from '../../hooks/use_asl_availability'
 import useAslCatalog from '../../hooks/use_asl_catalog'
 import type { LessonProgress } from '../../data/lesson_progress'
-import { rankPrerequisite } from '../../data/lesson_map'
+import { passedLessonIds, rankPrerequisite } from '../../data/lesson_map'
 import type { RankBand } from '../../data/lesson_map'
-import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } from '../../data/clay'
+import { announceClayChange, claimLesson, claimPassedLessons, clayBalance, readLedger, saveLedger } from '../../data/clay'
 import { isMended, localDay, readTimeAway } from '../../data/time_away'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import { ClayBall } from '../learner/ClayCounter'
 import NabuAnswerAnimation from '../feedback/NabuAnswerAnimation'
 import NabuMilestoneScene from '../learner/NabuMilestoneScene'
 
-type Reward = { earned: number; balance: number; saved: boolean }
+// passed: how many lessons below this one were paid for by jumping ahead.
+type Reward = { earned: number; balance: number; saved: boolean; passed: number }
 export type Completion = { repaired: boolean; rank?: string; cheer: boolean }
 
 // React may read a component's first state twice in development. Remembering this visit's
@@ -27,8 +28,15 @@ function claimClay(lessonId: string, course: CourseId): Reward {
   const remembered = claimsThisVisit.get(lessonId)
   if (remembered) return remembered
   const before = readLedger()
-  const { ledger, earned } = claimLesson(before, lessonId, new Date(), course)
-  const reward = { earned, balance: clayBalance(ledger), saved: ledger === before || saveLedger(ledger) }
+  const now = new Date()
+  const finished = claimLesson(before, lessonId, now, course)
+  // An English rank's top lesson passes the lessons below it; they pay now too. Passed lessons
+  // are found from the ledger alone, and anything already paid is skipped.
+  const jump = course === 'english'
+    ? claimPassedLessons(finished.ledger, passedLessonIds({}, finished.ledger.claimed), now)
+    : { ledger: finished.ledger, earned: 0, count: 0 }
+  const { ledger } = jump
+  const reward = { earned: finished.earned + jump.earned, balance: clayBalance(ledger), saved: ledger === before || saveLedger(ledger), passed: jump.count }
   claimsThisVisit.set(lessonId, reward)
   return reward
 }
@@ -155,7 +163,7 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
     </div>}
     {/* Always present, so screen readers announce the clay as soon as it's earned. */}
     <p role="status" className={reward.earned > 0 ? 'mt-4 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 font-extrabold text-clay-text' : 'sr-only'}>
-      {reward.earned > 0 && reward.saved && <><ClayBall className="size-5" />+{reward.earned} clay<span className="sr-only">. You now have {reward.balance} clay balls.</span></>}
+      {reward.earned > 0 && reward.saved && <><ClayBall className="size-5" />+{reward.earned} clay{reward.passed > 0 && ` · includes ${reward.passed} ${reward.passed === 1 ? 'lesson' : 'lessons'} you jumped past`}<span className="sr-only">. You now have {reward.balance} clay balls.</span></>}
       {reward.earned > 0 && !reward.saved && 'You earned clay, but this device couldn’t save it. Check that site storage is allowed.'}
     </p>
     <dl className="mt-7 grid gap-3 sm:grid-cols-3">

@@ -49,6 +49,21 @@ export function claimLesson(ledger: ClayLedger, lessonId: string, now: Date, cou
   return { ledger: { ...ledger, claimed }, earned: previous ? 0 : ballsPerLesson }
 }
 
+// Jumping ahead pays each passed lesson once, as if it had been finished. Lessons that
+// already paid are skipped, so this is safe to run after every English finish.
+export function claimPassedLessons(ledger: ClayLedger, lessonIds: string[], now: Date): { ledger: ClayLedger; earned: number; count: number } {
+  let current = ledger
+  let earned = 0
+  let count = 0
+  for (const lessonId of lessonIds) {
+    const result = claimLesson(current, lessonId, now)
+    current = result.ledger
+    earned += result.earned
+    if (result.earned > 0) count += 1
+  }
+  return { ledger: current, earned, count }
+}
+
 // Runs once per device: lessons finished before clay existed pay out without any animation.
 export function backfillFinishedLessons(ledger: ClayLedger, progress: ProgressMap, now: Date): ClayLedger {
   if (ledger.backfilled) return ledger

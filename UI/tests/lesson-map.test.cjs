@@ -45,21 +45,23 @@ test('rank lookup handles known and unknown lesson IDs', () => {
 
 test('ranks unlock in order only after the earlier ranks are complete', () => {
   const [first, second, third] = map.englishRanksV1
-  const progress = Object.fromEntries(first.lessonIds.slice(1).map((id) => [id, { completed: true }]))
+  // Everything but the top lesson: finishing the top would jump ahead (tested below).
+  const top = first.lessonIds.filter((id) => lessonById(id).status === 'ready').at(-1)
+  const progress = Object.fromEntries(first.lessonIds.filter((id) => id !== top).map((id) => [id, { completed: true }]))
   progress[second.lessonIds[0]] = { completed: true }
   let unfinished = map.firstUnfinishedRank(progress, {})
   assert.equal(map.rankPrerequisite(first.lessonIds[0], unfinished), undefined)
   assert.equal(map.rankPrerequisite(second.lessonIds[0], unfinished)?.name, first.name)
   assert.equal(map.rankPrerequisite(third.lessonIds[0], unfinished)?.name, second.name)
 
-  progress[first.lessonIds[0]] = { completed: true }
+  progress[top] = { completed: true }
   unfinished = map.firstUnfinishedRank(progress, {})
   assert.equal(map.rankPrerequisite(second.lessonIds[0], unfinished), undefined)
   assert.equal(map.rankPrerequisite(third.lessonIds[0], unfinished)?.name, second.name)
 
   // Restarting a finished lesson clears its run, but the first-completion claim remains.
-  progress[first.lessonIds[0]] = { completed: false }
-  unfinished = map.firstUnfinishedRank(progress, { [first.lessonIds[0]]: '2026-11-30' })
+  progress[top] = { completed: false }
+  unfinished = map.firstUnfinishedRank(progress, { [top]: '2026-11-30' })
   assert.equal(map.rankPrerequisite(second.lessonIds[0], unfinished), undefined)
 })
 
@@ -143,4 +145,39 @@ test('climb position handles finishing everything and an unknown next lesson', (
   const firstRankDone = Object.fromEntries(bands[0].lessonIds.map((id) => [id, { cursor: 1, completed: true, attempts: [] }]))
   const unknown = map.climbPosition(firstRankDone, 'no-such-lesson')
   assert.deepEqual(plain([unknown.allDone, unknown.band.number]), [false, 2])
+})
+
+test('finishing a rank’s top lesson passes the lessons below it, which unlocks the next rank', () => {
+  const [first, second] = map.buildLessonMap()
+  const ready = first.lessonIds.filter((id) => lessonById(id).status === 'ready')
+  const top = ready.at(-1)
+  const done = (id) => ({ cursor: lessonById(id).questions.length, completed: true, attempts: [] })
+  const progress = { [top]: done(top), [ready[0]]: done(ready[0]) }
+  assert.deepEqual(plain(map.passedLessonIds(progress, {})), plain(ready.slice(1, -1)), 'everything below the top that isn’t already finished')
+  const climbed = map.withPassedLessons(progress, {})
+  assert.equal(climbed[ready[1]].passed, true)
+  assert.equal(climbed[ready[0]].passed, undefined, 'a lesson really finished stays finished, not passed')
+  assert.equal(map.tileStatus(lessonById(ready[1]), climbed[ready[1]]).label, 'Passed · Review')
+  assert.equal(map.bandCompletedCount(first, climbed), first.lessonIds.filter((id) => lessonById(id).status === 'ready').length)
+  const unfinished = map.firstUnfinishedRank(progress, {})
+  assert.equal(unfinished.name, second.name)
+  assert.equal(map.rankPrerequisite(second.lessonIds[0], unfinished), undefined, 'the next rank is open')
+  assert.equal(progress[ready[1]], undefined, 'nothing is written into saved progress')
+})
+
+test('only the top lesson jumps ahead; a replay of it keeps the rank passed', () => {
+  const [first] = map.buildLessonMap()
+  const ready = first.lessonIds.filter((id) => lessonById(id).status === 'ready')
+  const middle = ready[Math.floor(ready.length / 2)]
+  assert.deepEqual(plain(map.passedLessonIds({ [middle]: { cursor: 1, completed: true, attempts: [] } }, {})), [])
+  // "Practice again" clears the run, but the clay ledger remembers the first finish.
+  const top = ready.at(-1)
+  assert.equal(map.passedLessonIds({ [top]: { cursor: 0, completed: false, attempts: [] } }, { [top]: '2026-12-01' }).length, ready.length - 1)
+})
+
+test('passed lessons can be found from the clay ledger alone, for paying them', () => {
+  const [first, second] = map.buildLessonMap()
+  const ready = first.lessonIds.filter((id) => lessonById(id).status === 'ready')
+  assert.deepEqual(plain(map.passedLessonIds({}, { [ready.at(-1)]: '2026-12-01' })), plain(ready.slice(0, -1)))
+  assert.deepEqual(plain(map.passedLessonIds({}, { [second.lessonIds[0]]: '2026-12-01' })), [], 'no top lesson finished, nothing passed')
 })
