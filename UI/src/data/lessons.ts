@@ -1,6 +1,7 @@
 export type Option = { id: string; text: string }
 export type Question =
-  | { id: string; kind: 'choice'; prompt: string; context?: string; picture?: 'apple' | 'back' | 'calendar'; options: Option[]; answer: string; explanation: string }
+  // `signVideo` names a reviewed ASL reference clip shown above the choices (see courses.ts).
+  | { id: string; kind: 'choice'; prompt: string; context?: string; picture?: 'apple' | 'back' | 'calendar'; signVideo?: string; options: Option[]; answer: string; explanation: string }
   | { id: string; kind: 'sentence'; prompt: string; tokens: Option[]; order: string[]; explanation: string }
   | { id: string; kind: 'text'; prompt: string; answers: string[]; explanation: string; retryHint: string }
   | { id: string; kind: 'speaking'; prompt: string; exerciseId: string; word: string; showReference: boolean }

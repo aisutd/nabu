@@ -30,9 +30,59 @@ export const happyBirthdayLesson: Lesson = {
   ],
 }
 
+// ---- Watching signs: reference videos ----
+
+// Clips live in UI/public/asl/signs/<sign>.mp4. A sign is listed here only once its clip
+// exists and a Deaf or fluent reviewer has approved it, because a learner can't answer
+// "what does this sign mean?" without a correct example to watch.
+export const reviewedSignVideos: string[] = []
+
+export function signVideoSrc(sign: string): string {
+  return `/asl/signs/${sign}.mp4`
+}
+
+function signVideosOf(lesson: Pick<Lesson, 'questions'>): string[] {
+  return lesson.questions.flatMap((question) => question.kind === 'choice' && question.signVideo ? [question.signVideo] : [])
+}
+
+// Draft wording, waiting for review with the clips. Options are shuffled by hand so the
+// answer isn't always in the same place; IDs never change, because progress is keyed by them.
+const watchRequestsQuestions: Lesson['questions'] = [
+  {
+    id: 'watch-more', kind: 'choice', signVideo: 'more', prompt: 'Watch the sign. What does it mean?',
+    options: [{ id: 'hello', text: 'Hello' }, { id: 'more', text: 'More' }, { id: 'happy', text: 'Happy' }], answer: 'more',
+    explanation: 'This sign is MORE. You can use it to ask for more of something.',
+  },
+  {
+    id: 'watch-thank-you', kind: 'choice', signVideo: 'thank_you', prompt: 'Watch the sign. What does it mean?',
+    options: [{ id: 'thank-you', text: 'Thank you' }, { id: 'birthday', text: 'Birthday' }, { id: 'more', text: 'More' }], answer: 'thank-you',
+    explanation: 'This sign is THANK YOU. Use it after someone helps you.',
+  },
+  {
+    id: 'watch-empty-cup', kind: 'choice', signVideo: 'more',
+    prompt: 'Someone holds out an empty cup and signs this. What are they asking for?',
+    options: [{ id: 'greeting', text: 'To say hello' }, { id: 'celebration', text: 'To wish you a happy birthday' }, { id: 'refill', text: 'More to drink' }], answer: 'refill',
+    explanation: 'They signed MORE, so they’re asking for more to drink.',
+  },
+]
+
+export const watchRequestsLesson: Lesson = {
+  id: 'asl-watch-requests',
+  title: 'Watch and choose: requests',
+  description: 'Watch a signer and pick what each sign means. No camera needed.',
+  category: 'Watching signs',
+  symbol: 'WR',
+  duration: '2 min',
+  // Stays "coming soon" until every clip it uses has been reviewed.
+  status: signVideosOf({ questions: watchRequestsQuestions }).every((sign) => reviewedSignVideos.includes(sign)) ? 'ready' : 'coming-soon',
+  preview: 'You’ll watch short videos of a signer and choose what each sign means. The videos are being prepared and reviewed.',
+  questions: watchRequestsQuestions,
+}
+
 const aslLessons: Lesson[] = [
   ...fingerspellingLessonIds.flatMap((id) => lessons.find((lesson) => lesson.id === id) ?? []),
   happyBirthdayLesson,
+  watchRequestsLesson,
 ]
 
 export function courseLessons(course: CourseId): Lesson[] {
@@ -58,10 +108,12 @@ export function parseLessonRoute(afterLesson: string): { course: CourseId | null
   return { course: afterLesson ? 'english' : null, lessonId: afterLesson }
 }
 
-export type AslActivity = 'fingerspelling' | 'sentence'
+// Watching needs no camera and no ASL service: only the reviewed clips in the app itself.
+export type AslActivity = 'fingerspelling' | 'sentence' | 'watching'
 
 export function aslActivityOf(lesson: Lesson): AslActivity {
-  return lesson.questions.some((question) => question.kind === 'sentence-signing') ? 'sentence' : 'fingerspelling'
+  if (lesson.questions.some((question) => question.kind === 'sentence-signing')) return 'sentence'
+  return signVideosOf(lesson).length > 0 ? 'watching' : 'fingerspelling'
 }
 
 type RunState = { completed: boolean } | undefined
@@ -100,6 +152,7 @@ export function isProxyNoAnswer(status: number): boolean {
 export type ActivityStatus = { usable: 'yes' | 'unknown' | 'no'; label: string }
 
 export function activityStatus(activity: AslActivity, known: AslAvailability): ActivityStatus {
+  if (activity === 'watching') return { usable: 'yes', label: 'Available · no camera needed' }
   if (known.service === 'down') return { usable: 'no', label: 'Not available: the ASL service isn’t running' }
   if (activity === 'fingerspelling') {
     return known.fingerspellingWorks ? { usable: 'yes', label: 'Available' } : { usable: 'unknown', label: 'Checks when you start' }
@@ -111,5 +164,11 @@ export function activityStatus(activity: AslActivity, known: AslAvailability): A
 
 // Continue for ASL: an activity known to be unavailable is passed over when another exists.
 export function nextAvailableAslLesson(progress: Record<string, RunState>, known: AslAvailability): Lesson | undefined {
-  return nextAslLesson(progress, (lesson) => activityStatus(aslActivityOf(lesson), known).usable === 'no')
+  return nextAslLesson(progress, (lesson) => lessonStatus(lesson, known).usable === 'no')
+}
+
+// A lesson still waiting for content can't be started, whatever the service says.
+export function lessonStatus(lesson: Lesson, known: AslAvailability): ActivityStatus {
+  if (lesson.status === 'coming-soon') return { usable: 'no', label: 'Coming soon: videos are being reviewed' }
+  return activityStatus(aslActivityOf(lesson), known)
 }
