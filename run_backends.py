@@ -99,6 +99,7 @@ app.add_api_route("/recordings", mouth.upload_video, methods=["POST"], status_co
 app.add_api_route("/recordings/{recording_id}/transcription", mouth.transcription, methods=["POST"], tags=["Pronunciation"])
 app.add_api_route("/comparisons", mouth.comparison, methods=["POST"], tags=["Pronunciation"])
 app.add_api_route("/comparisons/neural", mouth.neural_comparison, methods=["POST"], tags=["Pronunciation"])
+app.add_api_route("/languages", mouth.languages, methods=["GET"], tags=["Pronunciation"])
 app.add_api_route("/models/mouth", mouth.mouth_model_info, methods=["GET"], tags=["Pronunciation"])
 app.add_api_route("/practice/review", mouth.review_attempt, methods=["POST"], tags=["Pronunciation"])
 

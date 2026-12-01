@@ -1,9 +1,12 @@
+import os
 import wave
 from threading import Lock
 
 import numpy as np
 from faster_whisper import WhisperModel
 from huggingface_hub.errors import LocalEntryNotFoundError
+
+from ..multilingual import DEFAULT_LANGUAGE, language_info, normalize_label
 
 
 class ShortClipWhisperModel(WhisperModel):
@@ -19,12 +22,23 @@ class ShortClipWhisperModel(WhisperModel):
     return super().encode(features)
 
 
+MULTILINGUAL_MODEL = os.environ.get("NABU_WHISPER_MULTILINGUAL_MODEL", "large-v3")
+WHISPER_DEVICE = os.environ.get("NABU_WHISPER_DEVICE", "cpu")
+
 _model = None
+_multilingual_model = None
 _model_lock = Lock()
 
-def _get_model(local_only=False):
-  global _model
+def _get_model(language=DEFAULT_LANGUAGE, *, local_only=False):
+  global _model, _multilingual_model
   with _model_lock:
+    if language != DEFAULT_LANGUAGE:
+      if _multilingual_model is None:
+        compute_type = "int8" if WHISPER_DEVICE == "cpu" else "float16"
+        _multilingual_model = WhisperModel(
+          MULTILINGUAL_MODEL, device=WHISPER_DEVICE, compute_type=compute_type, local_files_only=local_only,
+        )
+      return _multilingual_model
     if _model is None:
       options = {"device": "cpu", "compute_type": "int8"}
       try:
@@ -52,11 +66,17 @@ def _load_wav(path):
   # Convert signed 16-bit PCM samples to floating-point audio near [-1, 1].
   return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
-def _transcribe_words(audio):
+def _normalize_word(word, language):
+  if language == DEFAULT_LANGUAGE:
+    return word.strip().lower().strip(".,!?")
+  return normalize_label(word)
+
+
+def _transcribe_words(audio, language):
   # Filter out silence and request word timing for each independent recording.
-  segments, _ = _get_model().transcribe(
+  segments, _ = _get_model(language.code).transcribe(
     audio,
-    language="en",
+    language=language.whisper_code,
     word_timestamps=True,
     vad_filter=True,
     condition_on_previous_text=False,
@@ -66,25 +86,26 @@ def _transcribe_words(audio):
   for seg in segments:
     for w in seg.words:
       words.append({
-        "word": w.word.strip().lower().strip(".,!?"),
+        "word": _normalize_word(w.word, language.code),
         "start_ms": int(w.start * 1000),
         "end_ms": int(w.end * 1000),
         "prob": round(w.probability, 2),
       })
   return words
 
-def transcribe(wav_path):
-  return _transcribe_words(_load_wav(wav_path))
+def transcribe(wav_path, language=DEFAULT_LANGUAGE):
+  return _transcribe_words(_load_wav(wav_path), language_info(language))
 
 
-def check(wav_path, label):
+def check(wav_path, label, language=DEFAULT_LANGUAGE):
+  info = language_info(language)
   audio = _load_wav(wav_path)
   if len(audio) <= 5 * 16000:
     # The review only needs text. Decode once so uncertain audio cannot trigger
     # repeated sampling or word-by-word alignment.
-    segments, _ = _get_model().transcribe(
+    segments, _ = _get_model(info.code).transcribe(
       audio,
-      language="en",
+      language=info.whisper_code,
       vad_filter=True,
       without_timestamps=True,
       condition_on_previous_text=False,
@@ -92,8 +113,15 @@ def check(wav_path, label):
       temperature=0.0,
       max_new_tokens=32,
     )
-    words = (word.lower().strip(".,!?") for segment in segments for word in segment.text.split())
+    words = (_normalize_word(word, info.code) for segment in segments for word in segment.text.split())
   else:
-    words = (word["word"] for word in _transcribe_words(audio))
-  heard = " ".join(words)
-  return heard, heard == label.strip().lower()
+    words = (word["word"] for word in _transcribe_words(audio, info))
+  if info.code == DEFAULT_LANGUAGE:
+    heard = " ".join(words)
+    return heard, heard == label.strip().lower()
+  heard = " ".join(filter(None, words))
+  expected = " ".join(filter(None, (_normalize_word(word, info.code) for word in label.split())))
+  # Whisper can segment Japanese and Chinese differently from the prompt.
+  if info.whisper_code in {"ja", "zh"}:
+    return heard, heard.replace(" ", "") == expected.replace(" ", "")
+  return heard, heard == expected

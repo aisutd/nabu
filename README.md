@@ -186,7 +186,12 @@ See the [speaking integration guide](UI/src/components/speaking/README.md) for a
 | `POST /recordings`, `POST /recordings/{recording_id}/transcription` | Standalone video upload and expected-text check. |
 | `POST /comparisons`, `POST /comparisons/neural` | Geometric/combined or neural-only comparisons. |
 | `POST /practice/review` | Earlier combined practice-review API, retained for compatibility. |
+| `GET /languages` | Transcription support and mouth model availability by language. |
 | `GET /models/mouth`, `GET /media/...` | Model metadata and generated media. |
+
+The standalone transcription, comparison, practice review, and model metadata routes accept a `language` query parameter and default to English. The shared speaking lessons and Pronunciation tab use English. Non-English transcription uses `NABU_WHISPER_MULTILINGUAL_MODEL` (default `large-v3`), which may download weights on first use.
+
+The backend requires 1,000 training clips per language for multilingual mouth models by default. Set `NABU_MIN_LANGUAGE_TRAIN_CLIPS=400` before starting the backend to enable the bundled experimental German, Japanese, and Chinese models. Check `GET /languages` to see which models the running backend will serve.
 
 Use `/docs` for the exact fields and response shapes.
 
