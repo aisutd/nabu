@@ -155,7 +155,7 @@ export default function QuestionActivity({ question, previous, onAttempt, onAdva
       ) : question.kind === 'signing' ? (
         <SigningPractice question={question} onCheck={checkSign} />
       ) : question.kind === 'sentence-signing' ? (
-        <SentenceSigning question={question} onComplete={sentenceComplete} />
+        <SentenceSigning exerciseId={question.exerciseId} prompt={question.prompt} onComplete={sentenceComplete} />
       ) : question.kind === 'handwriting' ? (
         <HandwritingPractice question={question} onReview={reviewHandwriting} onReset={() => setAttempt(null)} onBusyChange={reportBusy} />
       ) : (

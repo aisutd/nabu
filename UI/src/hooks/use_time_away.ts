@@ -4,6 +4,7 @@ import { availableLessons, learningDashboard } from '../data/learner_dashboard'
 import { climbPosition } from '../data/lesson_map'
 import { parseProgress } from '../data/lesson_progress'
 import { courseLessons, courseProgressKeys } from '../data/courses'
+import { readPracticeProgress } from '../data/asl_catalog'
 import type { ProgressMap } from '../data/lesson_progress'
 import {
   applyAbsence, awayScreenToShow, daysBetween, lastActiveDay, localDay, markScreenSeen,
@@ -18,7 +19,10 @@ import type { TimeAwayState } from '../data/time_away'
 function aslPracticeDays() {
   try {
     const asl = parseProgress(localStorage.getItem(courseProgressKeys.asl), courseLessons('asl'))
-    return Object.values(asl).flatMap((run) => run.attempts.filter((attempt) => !attempt.skipped).map((attempt) => localDay(new Date(attempt.createdAt))))
+    const lessonDays = Object.values(asl).flatMap((run) => run.attempts.filter((attempt) => !attempt.skipped).map((attempt) => localDay(new Date(attempt.createdAt))))
+    // Verified catalog practice is practice too; its latest day is enough to end an absence.
+    const practiceDays = Object.values(readPracticeProgress()).map((record) => localDay(new Date(record.lastDoneAt)))
+    return [...lessonDays, ...practiceDays]
   } catch {
     return []
   }

@@ -7,6 +7,8 @@ import LessonHub from '../../components/lessons/LessonHub'
 import LessonRunner from '../../components/lessons/LessonRunner'
 import LessonPreview from '../../components/lessons/LessonPreview'
 import AslActivityList from '../../components/lessons/AslActivityList'
+import AslPractice from '../../components/lessons/AslPractice'
+import { parsePracticeId } from '../../data/asl_catalog'
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange)
@@ -27,7 +29,10 @@ export default function LessonPage() {
 function CourseLessons({ course, id }: { course: CourseId; id: string }) {
   const store = useLessonProgress(course)
   const lesson = courseLessons(course).find((item) => item.id === id)
+  // Catalog practice lives at "#/lesson/asl/practice/<question id>"; the fixed lessons keep their addresses.
+  const practiceId = course === 'asl' ? parsePracticeId(id) : null
 
+  if (practiceId) return <AslPractice key={practiceId} questionId={practiceId} lessonRuns={store.progress} />
   return <>
     {store.storageError && <p role="status" className="mb-5 rounded-lg bg-warning/20 p-4 text-sm">Browser storage is unavailable. You can keep learning, but this session’s progress may not survive a reload.</p>}
     {!id ? (course === 'asl' ? <AslActivityList progress={store.progress} /> : <LessonHub progress={store.progress} />) : !lesson ? (

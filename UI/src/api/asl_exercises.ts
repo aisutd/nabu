@@ -54,6 +54,30 @@ export const aslExerciseApi = {
   },
 }
 
+// The exercise catalog. "answered" means the server replied (with the raw body, or null when
+// it refused or sent something that isn't JSON); "network" means no reply at all. Checking the
+// body's shape is left to parseCatalog, so it can be tested without a network.
+export type CatalogReply = { kind: 'answered'; body: unknown } | { kind: 'network' }
+
+export async function fetchAslCatalog(): Promise<CatalogReply> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), requestTimeoutMs)
+  let response: Response
+  try {
+    response = await fetch(apiUrl('/asl-api/exercises'), { signal: controller.signal, cache: 'no-store' })
+  } catch {
+    window.clearTimeout(timer)
+    return { kind: 'network' }
+  }
+  try {
+    return { kind: 'answered', body: response.ok ? await response.json() : null }
+  } catch {
+    return { kind: 'answered', body: null }
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 // Is the ASL service answering at all? This proves the server is up, not that the camera works.
 export async function aslServiceAnswers(): Promise<boolean> {
   const controller = new AbortController()

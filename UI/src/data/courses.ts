@@ -23,8 +23,10 @@ export const happyBirthdayLesson: Lesson = {
   symbol: 'HB',
   duration: '3 min',
   status: 'ready',
+  // The lesson and question IDs are what saved progress is keyed by, so they never change.
+  // The exercise ID is the backend check it uses: the catalog's Celebrations birthday greeting.
   questions: [
-    { id: 'happy-birthday', kind: 'sentence-signing', exerciseId: 'happy-birthday', phrase: 'Happy birthday', prompt: 'Sign “Happy birthday”.' },
+    { id: 'happy-birthday', kind: 'sentence-signing', exerciseId: 'celebrations-birthday-greeting', phrase: 'Happy birthday', prompt: 'Sign “Happy birthday”.' },
   ],
 }
 

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lesson } from '../../data/lessons'
-import { courseLessonHref, courseLessons, courseNames } from '../../data/courses'
+import { courseLessonHref, courseLessons, courseNames, courseProgressKeys } from '../../data/courses'
 import type { CourseId } from '../../data/courses'
-import { lessonSummary } from '../../data/lesson_progress'
+import { lessonSummary, parseProgress } from '../../data/lesson_progress'
+import { buildAslCourse, itemAfter, itemHref, itemTitle, readPracticeProgress } from '../../data/asl_catalog'
+import useAslAvailability from '../../hooks/use_asl_availability'
+import useAslCatalog from '../../hooks/use_asl_catalog'
 import type { LessonProgress } from '../../data/lesson_progress'
 import { announceClayChange, claimLesson, clayBalance, readLedger, saveLedger } from '../../data/clay'
 import { isMended, localDay, readTimeAway } from '../../data/time_away'
@@ -43,6 +46,24 @@ function visibleClayCounter() {
 
 function clayDuration() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-clay')) || 1000
+}
+
+const nextLinkLook = 'inline-flex min-h-12 items-center rounded-lg bg-primary px-5 py-3 font-bold text-primary-foreground'
+
+// ASL follows its course order (a unit's warm-up leads into that unit's next step), skipping
+// anything finished or known to be unavailable. Without the catalog it is the original order.
+function AslNextLink({ lessonId }: { lessonId: string }) {
+  const catalog = useAslCatalog()
+  const known = useAslAvailability()
+  const [checks] = useState(() => ({ lessonRuns: readAslLessonRuns(), practice: readPracticeProgress() }))
+  const units = buildAslCourse(catalog.status === 'ready' ? catalog.units : null, courseLessons('asl'))
+  const next = itemAfter(units, `lesson:${lessonId}`, { ...checks, known })
+  if (!next) return null
+  return <a href={itemHref(next)} className={nextLinkLook}>Next: {itemTitle(next)} →</a>
+}
+
+function readAslLessonRuns() {
+  try { return parseProgress(localStorage.getItem(courseProgressKeys.asl), courseLessons('asl')) } catch { return {} }
 }
 
 export default function LessonSummary({ lesson, progress, onRestart, course = 'english' }: { lesson: Lesson; progress: LessonProgress; onRestart: () => void; course?: CourseId }) {
@@ -114,7 +135,7 @@ export default function LessonSummary({ lesson, progress, onRestart, course = 'e
     </dl>
     <p className="mt-4 text-xs text-muted-foreground">Completion records participation in this lesson.</p>
     <div className="mt-7 flex flex-wrap gap-3">
-      {next && <a href={courseLessonHref(course, next.id)} className="inline-flex min-h-12 items-center rounded-lg bg-primary px-5 py-3 font-bold text-primary-foreground">Next lesson →</a>}
+      {course === 'asl' ? <AslNextLink lessonId={lesson.id} /> : next && <a href={courseLessonHref(course, next.id)} className={nextLinkLook}>Next lesson →</a>}
       <a href={course === 'asl' ? courseLessonHref('asl', '') : '#/lesson'} className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
       <button type="button" onClick={onRestart} className="min-h-12 rounded-lg px-4 py-3 text-sm font-bold text-muted-foreground underline underline-offset-4">Practice again</button>
     </div>

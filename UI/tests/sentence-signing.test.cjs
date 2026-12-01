@@ -103,6 +103,25 @@ test('start errors: busy, unavailable, and a service that never answers (retried
   assert.equal(flaky.view().status, 'signing')
 })
 
+test('a 404 on start means this server lacks the exercise: not an outage, not an expired draft, and no retry', async () => {
+  const missing = harness({ start: [fail(404)] })
+  await missing.session.start(); await settle()
+  assert.deepEqual([missing.view().status, missing.view().problem], ['failed', 'missing'])
+  assert.equal(missing.calls.filter(([kind]) => kind === 'start').length, 1)
+  const serverError = harness({ start: [fail(500)] })
+  await serverError.session.start(); await settle()
+  assert.equal(serverError.view().problem, 'unavailable', 'any HTTP reply proves the server is up')
+})
+
+test('a 404 on Verify means the draft expired', async () => {
+  const h = harness({ start: [(id) => ok(both(id))], submit: [fail(404)] })
+  await h.session.start(); await settle()
+  await h.session.verify(); await settle()
+  assert.deepEqual([h.view().status, h.view().problem], ['failed', 'expired'])
+  assert.equal(h.hasPoll(), false)
+  assert.equal(h.completed.length, 0)
+})
+
 test('an expired draft (404) stops polling and says so', async () => {
   const h = harness({ start: [(id) => ok(pending2(id))], poll: [fail(404)] })
   await h.session.start(); await settle(); await h.tick()

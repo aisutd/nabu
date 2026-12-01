@@ -8,10 +8,20 @@ export const pollEveryMs = 250
 export const pollFailuresBeforeWarning = 4
 
 export type SigningStatus = 'idle' | 'starting' | 'signing' | 'verifying' | 'complete' | 'incomplete' | 'failed'
-// service-down: nothing answered. unavailable: 503 on start (no model or vocabulary).
-// busy: 409, another camera exercise. expired: 404. camera: capture error (or 503 on verify).
-// connection: polls stopped answering. submit-lost: Verify got no reply; the draft is kept.
-export type SigningProblem = 'service-down' | 'unavailable' | 'busy' | 'expired' | 'camera' | 'connection' | 'submit-lost'
+// service-down: nothing answered on start. unavailable: start refused (503: no model or
+// vocabulary; or another server error). missing: 404 on start, so this server doesn't have
+// that exercise. busy: 409, another camera exercise. expired: 404 on a poll or Verify, so the
+// draft timed out. camera: capture error (or 503 on verify). connection: polls stopped
+// answering. submit-lost: Verify got no reply; the draft is kept.
+export type SigningProblem = 'service-down' | 'unavailable' | 'missing' | 'busy' | 'expired' | 'camera' | 'connection' | 'submit-lost'
+
+// A start that got an HTTP reply proves the server is up, so only no reply at all is "service-down".
+function startProblem(status: number | 'network'): SigningProblem {
+  if (status === 'network') return 'service-down'
+  if (status === 404) return 'missing'
+  if (status === 409) return 'busy'
+  return 'unavailable'
+}
 
 export type SigningView = { status: SigningStatus; words: DraftWord[]; problem: SigningProblem | null; announcement: string; canVerify: boolean }
 
@@ -22,8 +32,12 @@ export type SigningApi = {
   cancel: (sessionId: string) => Promise<unknown>
 }
 
+// The same draft API checks whole-word signs (sentence) and fingerspelled words.
+export type DraftActivity = 'sentence' | 'fingerspelling'
+
 type Deps = {
   exerciseId: string
+  activity?: DraftActivity
   api: SigningApi
   newId: () => string
   // Runs fn after ms; returns a function that cancels it.
@@ -32,13 +46,22 @@ type Deps = {
   onComplete: (words: DraftWord[]) => void
 }
 
+// What one part of a draft is called: signs for sentences; for fingerspelling, letters when
+// the backend lists single letters, otherwise words.
+export function draftPartName(words: DraftWord[], activity: DraftActivity = 'sentence'): string {
+  if (activity === 'sentence') return 'sign'
+  return words.length > 0 && words.every((word) => word.text.trim().length === 1) ? 'letter' : 'word'
+}
+
 // The words are matched in any order, so the message counts rather than lists them.
-export function recognizedMessage(words: DraftWord[]): string {
+export function recognizedMessage(words: DraftWord[], part = 'sign'): string {
   const total = words.length
   if (total === 0) return ''
   const matched = words.filter((word) => word.matched).length
-  if (matched === total) return total === 2 ? 'Both signs recognized.' : `All ${total} signs recognized.`
-  return `${matched} of ${total} signs recognized.`
+  const capitalPart = part.charAt(0).toUpperCase() + part.slice(1)
+  if (total === 1) return matched === 1 ? `${capitalPart} recognized.` : `${capitalPart} not recognized yet.`
+  if (matched === total) return total === 2 ? `Both ${part}s recognized.` : `All ${total} ${part}s recognized.`
+  return `${matched} of ${total} ${part}s recognized.`
 }
 
 function byIndex(words: DraftWord[]): DraftWord[] {
@@ -48,7 +71,7 @@ function byIndex(words: DraftWord[]): DraftWord[] {
 const blockingProblems: SigningProblem[] = ['camera', 'connection']
 
 export function createSigningSession(deps: Deps) {
-  const { exerciseId, api, newId, wait, onChange, onComplete } = deps
+  const { exerciseId, api, newId, wait, onChange, onComplete, activity = 'sentence' } = deps
   let view: SigningView = { status: 'idle', words: [], problem: null, announcement: '', canVerify: false }
   let sessionId: string | null = null
   // Every start or stop bumps this; replies that belong to an older one are ignored.
@@ -58,7 +81,7 @@ export function createSigningSession(deps: Deps) {
 
   function set(change: Partial<Pick<SigningView, 'status' | 'words' | 'problem'>>) {
     const next = { ...view, ...change }
-    next.announcement = recognizedMessage(next.words)
+    next.announcement = recognizedMessage(next.words, draftPartName(next.words, activity))
     next.canVerify = next.status === 'signing' && sessionId !== null && !(next.problem && blockingProblems.includes(next.problem))
     view = next
     onChange(view)
@@ -132,8 +155,7 @@ export function createSigningSession(deps: Deps) {
     }
     if (!reply.ok) {
       sessionId = null
-      const problem: SigningProblem = reply.status === 409 ? 'busy' : reply.status === 503 ? 'unavailable' : 'service-down'
-      set({ status: 'failed', problem })
+      set({ status: 'failed', problem: startProblem(reply.status) })
       return
     }
     applyDraft(reply.draft)
