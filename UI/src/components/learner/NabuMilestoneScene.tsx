@@ -16,7 +16,7 @@ export default function NabuMilestoneScene(props: Props) {
   const { kind } = props
   const scene = (
     <div className={`nabu-scene nabu-scene--${kind}`} aria-hidden="true">
-      <NabuPortrait withHat={kind !== 'stamp'} className="nabu-scene__nabu absolute" expression={
+      <NabuPortrait withHat className="nabu-scene__nabu absolute" expression={
         kind === 'return' ? (
           <svg className="absolute inset-0 size-full" viewBox="0 0 1000 1000">
             <ellipse className="nabu-scene__blow" cx="550" cy="654" rx="33" ry="23" fill="var(--kiln-6)" />
