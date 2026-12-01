@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from asl.exercise_api import router as asl_exercise_router
 from asl.live_demo import PAGE, STREAM_FRAME_SECONDS, create_demo
 from handwriting.ocr import api as handwriting
 from pronounciation.service import api as mouth
@@ -60,6 +61,7 @@ def register_speaking_routes(router, handlers):
 
 
 app = FastAPI(title="Nabu API", lifespan=lifespan)
+app.include_router(asl_exercise_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

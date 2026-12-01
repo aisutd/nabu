@@ -627,6 +627,16 @@ class SignResult:
     label: str | None = None
     confidence: float | None = None
     reason: str | None = None
+    candidates: tuple = ()
+
+
+def ranked_sign_candidates(bundle, segment, order, probabilities):
+    labels = bundle["labels"]
+    counts = bundle.get("hand_counts", {})
+    paired = bundle.get("recipe_version") == PAIR_RECIPE_VERSION
+    visible = int(np.isfinite(segment[0]).all(axis=(-2, -1)).sum()) if paired else 0
+    return tuple((labels[i], float(probabilities[i])) for i in order[:3]
+                 if not paired or labels[i] == NO_SIGN or visible in counts[labels[i]])
 
 
 def recognize_sign(bundle, segment):
@@ -647,9 +657,11 @@ def recognize_sign(bundle, segment):
             if int(visible.sum()) not in bundle["hand_counts"][label]:
                 return SignResult("uncertain", label, chance, "untrained_hand_count")
         if chance < MIN_SIGN_CONFIDENCE or margin < MIN_SIGN_MARGIN:
-            return SignResult("uncertain", label, chance, "ambiguous_prediction")
+            candidates = ranked_sign_candidates(bundle, segment, order, probabilities)
+            return SignResult("uncertain", label, chance, "ambiguous_prediction", candidates)
         status = "no_sign" if label == NO_SIGN else "recognized"
-        return SignResult(status, label, chance)
+        return SignResult(status, label, chance, candidates=ranked_sign_candidates(
+            bundle, segment, order, probabilities))
     except Exception as problem:
         # An optional dynamic classifier must not stop static-letter recognition.
         return SignResult("model_error", reason=str(problem))

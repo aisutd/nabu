@@ -16,6 +16,7 @@ from .asl_core import (
     check_sign_bundle,
     make_video_detector,
 )
+from .word_exercises import WordExercises
 
 BASE_DIR = Path(__file__).resolve().parent
 PAGE = BASE_DIR / "demo_web" / "index.html"
@@ -56,6 +57,7 @@ class LiveDemo:
 
     def __init__(self, recognizer, model_error=None):
         self.recognizer = recognizer
+        self.exercises = WordExercises()
         self.lock = threading.Lock()
         self.jpeg = None
         self.error = None
@@ -101,6 +103,8 @@ class LiveDemo:
             self.jpeg = None
             # A reconnect must not join two incomplete movements into one attempt.
             self.recognizer.reset_tracking()
+            if self.exercises.active and self.exercises.active.spelling:
+                self.exercises.active.spelling.release()
 
     def _process_frame(self, frame, landmarks):
         height, width = frame.shape[:2]
@@ -111,6 +115,10 @@ class LiveDemo:
             raise RuntimeError("Could not encode the camera preview.")
         with self.lock:
             self.recognizer.update(landmarks, width, height, time.monotonic())
+            if self.exercises.active is not None:
+                self.exercises.observe(self.recognizer.last_attempt)
+                if self.exercises.active and self.exercises.active.spelling:
+                    self.exercises.observe_letters(self.recognizer.state)
             self.jpeg = encoded.tobytes()
             self.error = None
 
