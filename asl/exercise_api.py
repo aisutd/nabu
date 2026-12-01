@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from .browser_camera import frame_missing, request_demo
 from .practice_bank import course_catalog
 from .word_exercises import ExerciseError
 
@@ -20,7 +21,7 @@ class StartExercise(BaseModel):
 
 @contextmanager
 def locked_demo(request):
-    demo = request.app.state.asl_demo
+    demo = request_demo(request)
     if demo is None:
         raise HTTPException(503, "ASL recognition is unavailable.")
     try:
@@ -34,6 +35,8 @@ def capture_error(demo, spelling=False):
     error = demo.error
     if not spelling:
         error = error or demo.model_error or demo.recognizer.dynamic_error
+    if getattr(demo, "browser", False):
+        return error or ("Waiting for the browser camera." if frame_missing(demo) else None)
     return error or ("Waiting for the host camera." if demo.jpeg is None else None)
 
 

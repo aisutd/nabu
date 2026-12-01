@@ -231,3 +231,26 @@ Tests use synthetic landmarks and mocked camera/model failures. They include a p
 smoke test with the tracked static model. They do not open a camera or bind a port.
 Hardware behavior, live accuracy, and the full unified service still need separate
 verification in a working application environment.
+# Camera input in the web app
+
+The Compose backend uses the learner's browser camera. Open the frontend on
+`http://localhost:5173` on the Docker host, or serve it over HTTPS for a phone
+or another computer. Select a signing activity, enable the camera and grant
+video permission. Audio is never requested. The preview is mirrored on the
+device. The server processes unmirrored JPEGs in memory and discards them.
+The container needs no webcam device, desktop display or host-camera driver.
+
+For a native run, set `NABU_ASL_CAMERA=browser` to use the same path.
+The native default `host` preserves the local webcam demo and its MJPEG stream.
+The static classifier and MediaPipe hand model are shipped in `asl/`.
+Dynamic verification requires an additional compatible `asl_sign_model.p`.
+
+`GET /asl-api/camera` reports the configured source. In browser mode send a
+fresh random UUIDv4 in the `X-ASL-Camera` header to `POST /asl-api/camera/open`,
+then to `POST /asl-api/camera/frame` with a raw `image/jpeg` body. The response
+has the existing ASL state shape. Use the same header for state, transcript
+edits and exercise drafts, and post to `/asl-api/camera/close` when finished.
+Treat the header as private. The catalog and idle service status are public.
+Word checks still require an explicit submit. Sessions live in one API process
+(the supplied Docker command runs one worker). Eight sessions can be open at
+once. Abandoned sessions expire after two minutes of inactivity.

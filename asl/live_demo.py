@@ -62,6 +62,8 @@ class LiveDemo:
         self.jpeg = None
         self.error = None
         self.model_error = model_error
+        self.browser = False
+        self.last_frame_at = None
         self.stopping = threading.Event()
         self.paired = (recognizer.sign_bundle or {}).get("recipe_version") in PAIR_RECIPES
 
@@ -101,6 +103,7 @@ class LiveDemo:
         with self.lock:
             self.error = message
             self.jpeg = None
+            self.last_frame_at = None
             # A reconnect must not join two incomplete movements into one attempt.
             self.recognizer.reset_tracking()
             if self.exercises.active and self.exercises.active.spelling:
@@ -113,13 +116,17 @@ class LiveDemo:
         )
         if not success:
             raise RuntimeError("Could not encode the camera preview.")
+        self.observe(landmarks, width, height, encoded.tobytes())
+
+    def observe(self, landmarks, width, height, jpeg=None):
         with self.lock:
             self.recognizer.update(landmarks, width, height, time.monotonic())
             if self.exercises.active is not None:
                 self.exercises.observe(self.recognizer.last_attempt)
                 if self.exercises.active and self.exercises.active.spelling:
                     self.exercises.observe_letters(self.recognizer.state)
-            self.jpeg = encoded.tobytes()
+            self.jpeg = jpeg
+            self.last_frame_at = time.monotonic()
             self.error = None
 
     def snapshot(self):

@@ -250,12 +250,17 @@ class HandReader:
         success, frame = self.cap.read()
         if not success:
             raise RuntimeError("Could not read from the webcam.")
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         # MediaPipe rejects repeated timestamps, and two frames can land in the same millisecond.
         self.last_timestamp = max(time.monotonic_ns() // 1_000_000, self.last_timestamp + 1)
-        result = self.detector.detect_for_video(image, self.last_timestamp)
+        result = detect_frame(self.detector, frame, self.last_timestamp)
         return frame, result
+
+
+def detect_frame(detector, frame, timestamp_ms):
+    """Both capture sources send unmirrored BGR pixels through the same video detector."""
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+    return detector.detect_for_video(image, timestamp_ms)
 
 
 @dataclass(frozen=True)

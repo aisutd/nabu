@@ -94,10 +94,12 @@
     <main class="grid gap-6 lg:grid-cols-[3fr_2fr]">
       <section class="overflow-hidden rounded-xl border bg-card shadow-sm">
         <div class="relative aspect-video bg-foreground/90">
-          <img id="camera" src="/asl-api/stream" alt="Live camera with the detected hand marked" class="size-full object-cover">
+          <img id="camera" alt="Live camera with the detected hand marked" hidden class="size-full object-cover">
+          <video id="local" muted autoplay playsinline hidden aria-label="Your camera preview" style="transform:scaleX(-1)" class="size-full object-contain"></video>
           <p id="error" class="absolute inset-x-4 bottom-4 hidden rounded-md bg-destructive px-4 py-2 text-sm font-bold text-primary-foreground"></p>
         </div>
         <div class="flex items-center justify-between gap-4 px-5 py-3 text-sm text-muted-foreground">
+          <button id="capture" hidden class="rounded-md bg-primary px-4 py-3 text-primary-foreground">Turn on camera</button>
           <span>Hold still for a letter. Move to sign a word.</span>
           <span id="speed" class="tabular-nums">speed 0.00</span>
         </div>
@@ -135,7 +137,7 @@
 
     <footer class="mt-6 text-center text-sm text-muted-foreground">
       Prototype, trained mostly on one signer. Letters A–Y except J and Z.
-      Signs: hello, thank you, yes, no, happy, birthday.
+      Available words depend on the installed sign model.
     </footer>
   </div>
 
@@ -209,10 +211,86 @@
       setTimeout(poll, 120);
     }
 
+    let session = null;
+    const video = $("local");
+    const capture = $("capture");
+    function stop() {
+      video.srcObject?.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
+      if (session) void fetch("/asl-api/camera/close", {
+        method: "POST", headers: {"X-ASL-Camera": session}, keepalive: true
+      }).catch(() => {});
+      session = null;
+      capture.textContent = "Turn on camera";
+      render({});
+    }
+    function showError(message) {
+      $("error").textContent = message;
+      $("error").classList.remove("hidden");
+    }
+    async function start() {
+      if (session) { stop(); return; }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showError("Open this page using HTTPS or localhost to turn on your camera.");
+        return;
+      }
+      const key = crypto.randomUUID();
+      session = key;
+      capture.textContent = "Stop camera";
+      const headers = {"X-ASL-Camera": key};
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({video: true, audio: false});
+        if (session !== key) { stream.getTracks().forEach(track => track.stop()); return; }
+        video.srcObject = stream;
+        stream.getVideoTracks()[0].onended = () => {
+          if (session === key) { stop(); showError("Camera disconnected. Turn it on to retry."); }
+        };
+        await video.play();
+        if (session !== key) return;
+        const opened = await fetch("/asl-api/camera/open", {method: "POST", headers});
+        if (!opened.ok) throw new Error("The sign reader could not open a camera session.");
+        if (session !== key) {
+          await fetch("/asl-api/camera/close", {method: "POST", headers});
+          return;
+        }
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        while (session === key) {
+          const scale = Math.min(1, 640 / video.videoWidth, 480 / video.videoHeight);
+          canvas.width = Math.round(video.videoWidth * scale);
+          canvas.height = Math.round(video.videoHeight * scale);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.8));
+          if (session !== key) return;
+          const reply = await fetch("/asl-api/camera/frame", {
+            method: "POST", headers: {...headers, "Content-Type": "image/jpeg"}, body: jpeg
+          });
+          if (!reply.ok) throw new Error("The camera frame could not be read. Try again.");
+          const state = await reply.json();
+          if (session === key) render(state);
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      } catch (error) {
+        if (session === key) { stop(); showError(error.message || "Could not start the camera."); }
+      }
+    }
+    capture.addEventListener("click", start);
+    window.addEventListener("pagehide", stop);
     document.querySelectorAll("[data-command]").forEach((button) => {
-      button.addEventListener("click", () => fetch(`/asl-api/text/${button.dataset.command}`, { method: "POST" }));
+      button.addEventListener("click", () => fetch(`/asl-api/text/${button.dataset.command}`, {
+        method: "POST", headers: session ? {"X-ASL-Camera": session} : {}
+      }));
     });
-    poll();
+    fetch("/asl-api/camera").then(r => r.json()).then(({source}) => {
+      if (source === "browser") {
+        video.hidden = capture.hidden = false;
+        $("mode").textContent = "Camera off";
+      } else {
+        $("camera").hidden = false;
+        $("camera").src = "/asl-api/stream";
+        poll();
+      }
+    }).catch(() => showError("Could not reach the sign reader. Reload to try again."));
   </script>
 </body>
 </html>
