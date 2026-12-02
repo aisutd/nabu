@@ -183,27 +183,35 @@ function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing
 
   return (
     <div className="space-y-6 pb-6" onClickCapture={rememberClickedLesson}>
-      <CourseSwitch shown={course} opensList />
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div><h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Lessons</h1><p className="mt-2 text-muted-foreground">Meet the words, put them together, and make them your own.</p></div>
-        <div className="flex w-full gap-2 sm:w-auto">
-          <input ref={searchBox} aria-label="Search lessons" type="search" placeholder="Search lessons" value={search} onChange={(event) => setSearch(event.target.value)}
-            className="min-h-11 min-w-0 flex-1 rounded-lg border bg-card px-4 py-2 text-sm sm:w-56" />
-          {query && <button type="button" onClick={clearSearch} className="min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">Clear</button>}
-        </div>
-      </header>
+      {/* While the climb shows, this header stays pinned at the top and the climb scrolls
+          beneath it as the page's background. Its band wears the climb's colour so tiles
+          disappear under it; every word sits on the card, because kiln colours are too weak
+          behind text. The map measures it (data-climb-header) to know where the climb starts. */}
+      <div data-climb-header className={query ? '' : 'sticky top-0 z-40 -mt-8 bg-(--climb-bg) pt-3 pb-1 md:-mt-10 md:pt-4'}>
+        <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border bg-card p-4 shadow-card">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Lessons</h1>
+            <p className="mt-1 hidden text-sm text-muted-foreground sm:block">Meet the words, put them together, and make them your own.</p>
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+            <CourseSwitch shown="english" opensList />
+            <div className="flex min-w-0 flex-1 basis-48 gap-2 sm:flex-none sm:basis-auto">
+              <input ref={searchBox} aria-label="Search lessons" type="search" placeholder="Search lessons" value={search} onChange={(event) => setSearch(event.target.value)}
+                className="min-h-11 min-w-0 flex-1 rounded-lg border bg-card px-4 py-2 text-sm sm:w-48" />
+              {query && <button type="button" onClick={clearSearch} className="min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">Clear</button>}
+            </div>
+          </div>
+        </header>
+      </div>
 
       {/* Always present, so screen readers announce each new count. */}
       <p role="status" className={query ? 'text-sm font-semibold text-muted-foreground' : 'sr-only'}>{searchMessage}</p>
 
-      {/* Phones: a compact Continue above the map; wide screens use the side column instead. */}
-      {!query && (next ? (
-        <div className="lg:hidden"><NextLessonCard course={course} lesson={next} cursor={nextCursor} refreshing={refreshing} extraAction={jumpButton} /></div>
-      ) : <div className="lg:hidden"><AllCompleteCard course={course} /></div>)}
-
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2.5fr)_minmax(14rem,1fr)]">
-        <div>{query ? <LessonSearchResults results={results} progress={climbed} course={course} unfinished={unfinished} /> : <LessonMap progress={climbed} course={course} unfinished={unfinished} recommendedId={next?.id} rankSound={rankSound} />}</div>
-        <aside className="grid gap-4 lg:sticky lg:top-6">
+        <div>{query ? <LessonSearchResults results={results} progress={progress} /> : <LessonMap progress={withPassedLessons(progress, readLedger().claimed)} recommendedId={next?.id} rankSound={rankSound} />}</div>
+        {/* Wide screens: pinned beside the climb, just under the header. Phones: after the climb. */}
+        <aside className="grid gap-4 lg:sticky lg:top-[calc(var(--climb-header-h,0px)+0.75rem)]">
+          {!query && <div className="lg:hidden">{next ? <NextLessonCard lesson={next} cursor={nextCursor} refreshing={refreshing} extraAction={jumpButton} /> : <AllCompleteCard />}</div>}
           <div className="hidden gap-4 lg:grid">
             {next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} refreshing={refreshing} /> : <AllCompleteCard course={course} />}
             {jumpButton}
@@ -225,7 +233,8 @@ function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing
           </section>
         </aside>
       </div>
-      <div className="flex flex-wrap items-center gap-2" aria-label="Unit vocabulary">
+      {/* On a card, because the page behind it takes the climb's kiln colours. */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-4 shadow-card" aria-label="Unit vocabulary">
         <span className="mr-1 text-sm font-bold text-muted-foreground">Your words</span>
         {vocabulary.map((word) => <span key={word} className="rounded-full border bg-card px-3 py-1 text-sm">{word}</span>)}
       </div>

@@ -12,6 +12,8 @@ import RankBanner from './RankBanner'
 const kilnCount = englishRanksV1.length
 // The background moves at most 60% of the way to the next tier's colour, so each tier keeps its own look.
 const maxBlendPercent = 60
+// From rank 6 (tier index 5) up, the page's cards turn a warmer cream (data-climb-warm in index.css).
+const warmCardsFromTier = 5
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 
 // Passed tiles whose fill has already risen, so it plays once per lesson, not every visit.
@@ -79,15 +81,27 @@ function kilnNumber(tier: number) {
   return Math.min(tier, kilnCount - 1) + 1
 }
 
-type Props = { course: SpokenCourse; unfinished?: RankBand; progress: ProgressMap; recommendedId?: string; rankSound: boolean }
+// The climb is the page's background: the page itself scrolls it, and its colour fills the
+// whole content area (never the sidebar). The Lessons header (marked data-climb-header) and
+// the rank banner stay pinned above it. These set and clear that page-wide styling.
+function pageArea(element: HTMLElement | null) {
+  return element?.closest('main') ?? null
+}
+
+function pinnedHeader() {
+  return document.querySelector<HTMLElement>('[data-climb-header]')
+}
+
+type Props = { progress: ProgressMap; recommendedId?: string; rankSound: boolean }
 
 export default function LessonMap({ course, unfinished, progress, recommendedId, rankSound }: Props) {
   const systemReducedMotion = useMediaQuery(reducedMotionQuery)
   const reducedMotion = useLearnerPreferences().reducedMotion || systemReducedMotion
-  const bands = rankedBands[course]
-  const lessonTotal = bands.reduce((sum, band) => sum + band.total, 0)
-  const layout = useMemo(() => climbLayout(bands), [bands])
-  const scroller = useRef<HTMLDivElement>(null)
+  const layout = climbLayout(bands)
+  const climb = useRef<HTMLDivElement>(null)
+  const banner = useRef<HTMLDivElement>(null)
+  // How far down the screen the pinned header and banner reach; the climb shows below that.
+  const pinnedHeight = useRef(0)
   const frame = useRef(0)
   const [tierIndex, setTierIndex] = useState(0)
   // The current lesson's card starts open, so "what's next" never needs a hover.
@@ -104,30 +118,68 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     if (fillOrders.size) saveFillShown([...new Set([...readFillShown(), ...fillOrders.keys()])])
   }, [fillOrders])
 
-  // Shift the banner marker toward the ends so short ranks stay reachable in tall viewports.
+  // Use the middle of the visible climb, except near the top, where a short final rank can sit above it.
   const updateClimb = useCallback(() => {
     frame.current = 0
-    const panel = scroller.current
-    if (!panel) return
-    const marker = climbViewportMarker(layout.height, panel.clientHeight, panel.scrollTop)
+    const area = pageArea(climb.current)
+    if (!climb.current || !area) return
+    const pinned = pinnedHeight.current
+    // How much of the climb has scrolled up under the pinned header: the page's version of scrollTop.
+    const scrolledUnder = Math.max(0, pinned - climb.current.getBoundingClientRect().top)
+    const visible = window.innerHeight - pinned
+    const markerOffset = Math.min(visible / 2, scrolledUnder + climbSpacing.padTop)
+    const marker = layout.height - (scrolledUnder + markerOffset)
     const { index, within } = tierAt(layout.tiers, marker)
     const blend = reducedMotion ? 0 : Math.round(within * maxBlendPercent)
     const from = kilnNumber(index)
     const to = kilnNumber(index + 1)
     // Set directly rather than through state, so scrolling doesn't re-render every tile.
-    panel.style.backgroundColor = `color-mix(in srgb, var(--kiln-${from}) ${100 - blend}%, var(--kiln-${to}))`
+    area.style.setProperty('--climb-bg', `color-mix(in srgb, var(--kiln-${from}) ${100 - blend}%, var(--kiln-${to}))`)
+    area.toggleAttribute('data-climb-warm', index >= warmCardsFromTier)
     setTierIndex(index)
   }, [layout.height, layout.tiers, reducedMotion])
 
-  function onScroll() {
-    if (!frame.current) frame.current = window.requestAnimationFrame(updateClimb)
-  }
+  // Measures the pinned header and banner, so the banner pins right under the header, the
+  // rail fits below them, and keyboard focus never lands a tile underneath them.
+  const measurePinned = useCallback(() => {
+    const area = pageArea(climb.current)
+    // Rounded down, so the banner tucks under the header's edge instead of leaving a hairline gap.
+    const headerHeight = Math.floor(pinnedHeader()?.getBoundingClientRect().height ?? 0)
+    pinnedHeight.current = headerHeight + (banner.current?.offsetHeight ?? 0)
+    area?.style.setProperty('--climb-header-h', `${headerHeight}px`)
+    document.documentElement.style.scrollPaddingTop = `${pinnedHeight.current}px`
+  }, [])
 
   function jumpToTop() {
-    scroller.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' })
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' })
   }
 
-  useEffect(() => () => window.cancelAnimationFrame(frame.current), [])
+  // The page area takes the climb's colour while the map is shown, and gives it back after.
+  useEffect(() => {
+    const area = pageArea(climb.current)
+    if (!area) return
+    area.style.backgroundColor = 'var(--climb-bg)'
+    const onScroll = () => { if (!frame.current) frame.current = window.requestAnimationFrame(updateClimb) }
+    const onResize = () => { measurePinned(); onScroll() }
+    const watcher = new ResizeObserver(onResize)
+    const header = pinnedHeader()
+    if (header) watcher.observe(header)
+    if (banner.current) watcher.observe(banner.current)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onResize)
+      watcher.disconnect()
+      window.cancelAnimationFrame(frame.current)
+      frame.current = 0
+      area.style.backgroundColor = ''
+      area.removeAttribute('data-climb-warm')
+      area.style.removeProperty('--climb-bg')
+      area.style.removeProperty('--climb-header-h')
+      document.documentElement.style.scrollPaddingTop = ''
+    }
+  }, [measurePinned, updateClimb])
 
   // Knock only when the learner climbs into a different rank, never for the first rank shown.
   const shownTier = useRef<number | null>(null)
@@ -136,13 +188,22 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     shownTier.current = tierIndex
   }, [tierIndex, rankSound])
 
-  // Open at the current lesson (new learners: at the bottom, on lesson 1).
+  // Open at the current lesson (new learners: at the bottom, on lesson 1), centred in the
+  // part of the screen below the pinned header. Done again one turn later, because the app
+  // scrolls to the top on navigation and that can run after this.
   useLayoutEffect(() => {
-    const panel = scroller.current
-    if (!panel) return
-    const startTile = layout.tiles.find((tile) => tile.item.lesson.id === recommendedId) ?? layout.tiles[0]
-    panel.scrollTop = layout.height - startTile.y - panel.clientHeight / 2
-    updateClimb()
+    function showStartTile() {
+      if (!climb.current) return
+      measurePinned()
+      const startTile = layout.tiles.find((tile) => tile.item.lesson.id === recommendedId) ?? layout.tiles[0]
+      const tileOnPage = climb.current.getBoundingClientRect().top + window.scrollY + layout.height - startTile.y
+      const visible = window.innerHeight - pinnedHeight.current
+      window.scrollTo({ top: tileOnPage - pinnedHeight.current - visible / 2, behavior: 'instant' })
+      updateClimb()
+    }
+    showStartTile()
+    const timer = window.setTimeout(showStartTile, 0)
+    return () => window.clearTimeout(timer)
     // Only on first show; later scrolling belongs to the learner.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -174,21 +235,25 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
   const tileByLesson = new Map(layout.tiles.map((tile) => [tile.item.lesson.id, tile]))
 
   return (
-    <div className="relative h-(--climb-height) overflow-hidden rounded-xl border shadow-card">
-      <RankBanner band={activeBand} progress={progress} unlockedThrough={unfinished?.number ?? Infinity} />
-      <button type="button" onClick={jumpToTop} aria-controls="lesson-map-scroll"
-        className="absolute top-5 right-5 z-40 min-h-11 rounded-lg border bg-card px-3 text-xs font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
-        Top of map
-      </button>
-      {/* A card-coloured trough keeps the green fill visible on the darkest tiers. */}
-      <div role="progressbar" aria-label="Lessons complete" aria-valuemin={0} aria-valuemax={lessonTotal} aria-valuenow={completedTotal} aria-valuetext={`${completedTotal} of ${lessonTotal} lessons complete`}
-        // Left edge, because the scrollbar takes the right one.
-        className="absolute top-22 bottom-3 left-2 z-30 w-2 overflow-hidden rounded-full border border-kiln-6 bg-card">
-        <div className="absolute inset-x-0 bottom-0 bg-rail" style={{ height: `${(completedTotal / lessonTotal) * 100}%` }} />
+    <div className="relative">
+      {/* Pinned under the Lessons header, on the climb's own colour, so tiles slide away beneath it. */}
+      <div ref={banner} className="sticky top-(--climb-header-h) z-30 h-22 bg-(--climb-bg)">
+        <RankBanner band={activeBand} progress={progress} unlockedThrough={unfinished?.number ?? Infinity} />
+        <button type="button" onClick={jumpToTop} aria-controls="lesson-map"
+          className="absolute top-5 right-5 z-40 min-h-11 rounded-lg border bg-card px-3 text-xs font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+          Top of map
+        </button>
       </div>
-      <div id="lesson-map-scroll" ref={scroller} onScroll={onScroll} role="region" aria-label="Lesson map" tabIndex={0}
-        className="h-full scroll-pt-24 scroll-pb-6 overflow-y-auto bg-kiln-1 focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-action">
-        <div className="relative @container" style={{ height: layout.height }}>
+      {/* The rail rides down the left edge of the climb, pinned below the banner. A card-coloured
+          trough keeps the green fill visible on the darkest tiers. */}
+      <div className="pointer-events-none absolute top-22 bottom-0 left-0 z-20 w-2">
+        <div role="progressbar" aria-label="Lessons complete" aria-valuemin={0} aria-valuemax={lessonTotal} aria-valuenow={completedTotal} aria-valuetext={`${completedTotal} of ${lessonTotal} lessons complete`}
+          className="sticky top-[calc(var(--climb-header-h)+6.5rem)] h-[calc(100dvh-var(--climb-header-h)-8rem)] overflow-hidden rounded-full border border-kiln-6 bg-card">
+          <div className="absolute inset-x-0 bottom-0 bg-rail" style={{ height: `${(completedTotal / lessonTotal) * 100}%` }} />
+        </div>
+      </div>
+      <div id="lesson-map" role="region" aria-label="Lesson map">
+        <div ref={climb} className="relative @container" style={{ height: layout.height }}>
           <svg aria-hidden="true" className="absolute inset-0 size-full" viewBox={`0 0 100 ${layout.height}`} preserveAspectRatio="none">
             {layout.tiles.slice(1).map((tile, index) => {
               const below = layout.tiles[index]
