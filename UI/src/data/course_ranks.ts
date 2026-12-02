@@ -1,12 +1,15 @@
-import { extraSpokenUnits } from './courses'
-import type { CourseId, SpokenCourse } from './courses'
+import { aslUnits, extraSpokenUnits } from './courses'
+import type { CourseId } from './courses'
 import { buildLessonMap, firstUnfinishedRank, rankPrerequisite, withPassedLessons } from './lesson_map'
+import type { RankBand } from './lesson_map'
 import type { ProgressMap } from './lesson_progress'
 
-export const rankedBands = {
+// Every course climbs the same seven ranks.
+export const rankedBands: Record<CourseId, RankBand[]> = {
   english: buildLessonMap(),
   spanish: buildLessonMap(extraSpokenUnits.spanish),
   french: buildLessonMap(extraSpokenUnits.french),
+  asl: buildLessonMap(aslUnits),
 }
 
 export function courseClaims(course: CourseId, claimed: Record<string, string>): Record<string, string> {
@@ -17,7 +20,7 @@ export function courseClaims(course: CourseId, claimed: Record<string, string>):
     .map(([id, date]) => [id.slice(prefix.length), date]))
 }
 
-export function nextRankedLesson(course: SpokenCourse, progress: ProgressMap, claimed: Record<string, string>) {
+export function nextRankedLesson(course: CourseId, progress: ProgressMap, claimed: Record<string, string>) {
   const bands = rankedBands[course]
   const ownClaims = courseClaims(course, claimed)
   const unfinished = firstUnfinishedRank(progress, ownClaims, bands)

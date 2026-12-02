@@ -1,10 +1,14 @@
-export type Option = { id: string; text: string }
+// handshape: an ASL letter whose handshape drawing is shown beside the option's text.
+export type Option = { id: string; text: string; handshape?: HandshapeLetter }
 export type Question =
   // `signVideo` names a reviewed ASL reference clip shown above the choices (see courses.ts).
-  | { id: string; kind: 'choice'; prompt: string; context?: string; picture?: 'apple' | 'back' | 'calendar'; signVideo?: string; options: Option[]; answer: string; explanation: string }
+  // `handshapes`: ASL letters whose drawings are shown in order above the choices.
+  | { id: string; kind: 'choice'; prompt: string; context?: string; picture?: 'apple' | 'back' | 'calendar'; signVideo?: string; handshapes?: HandshapeLetter[]; options: Option[]; answer: string; explanation: string }
   | { id: string; kind: 'sentence'; prompt: string; tokens: Option[]; order: string[]; explanation: string }
   | { id: string; kind: 'text'; prompt: string; answers: string[]; explanation: string; retryHint: string }
-  | { id: string; kind: 'speaking'; prompt: string; exerciseId: string; word: string; showReference: boolean }
+  // With `exerciseId` the server owns the expected words. Without one, `word` is the expected
+  // text and `language` (e.g. 'es') picks the speech checker, for phrases the server doesn't list.
+  | { id: string; kind: 'speaking'; prompt: string; exerciseId?: string; language?: string; word: string; showReference: boolean }
   | { id: string; kind: 'handwriting'; prompt: string; letter: string }
   | { id: string; kind: 'signing'; prompt: string; letter: string; cue: string }
   // ASL sentence: the backend recognizes each sign; `phrase` is what the learner is asked to sign.
@@ -20,6 +24,8 @@ export type Lesson = {
   status: 'ready' | 'coming-soon'
   questions: Question[]
   previousQuestionCount?: number
+  // Questions taken off the end after release. A run that had already reached them counts as finished.
+  removedQuestionCount?: number
   replacedQuestionIds?: Record<string, string>
   preview?: string
 }
@@ -70,15 +76,6 @@ const foundations: Lesson[] = [
     id: 'write-it-down', title: 'Write it down', category: 'Handwriting', symbol: '05', duration: '3 min', status: 'ready',
     description: 'Write the letters in “bad” and review each shape against its reference.',
     questions: ['b', 'a', 'd'].map((letter) => ({ id: `write-${letter}`, kind: 'handwriting', letter, prompt: `Write lowercase “${letter}”.` })),
-  },
-  {
-    id: 'sign-it', title: 'Sign it', category: 'Sign language · ASL', symbol: '06', duration: '3 min', status: 'ready',
-    description: 'Fingerspell the letters in “bad” using the live ASL recognizer.',
-    questions: [
-      { id: 'sign-b', kind: 'signing', letter: 'B', prompt: 'Fingerspell the letter B.', cue: 'Hold four fingers straight and together, with your thumb across your palm.' },
-      { id: 'sign-a', kind: 'signing', letter: 'A', prompt: 'Fingerspell the letter A.', cue: 'Make a fist and rest your thumb alongside your index finger.' },
-      { id: 'sign-d', kind: 'signing', letter: 'D', prompt: 'Fingerspell the letter D.', cue: 'Point your index finger up and touch your other fingertips to your thumb.' },
-    ],
   },
 ]
 
@@ -181,7 +178,7 @@ function writeLetter(word: string, letter: string): Question {
   return { id: `write-${letterCase}-${letter.toLowerCase()}`, kind: 'handwriting', letter, prompt: `Write ${letterCase} “${letter}” as it appears in “${word}”.` }
 }
 
-const handshapes = {
+export const handshapes = {
   A: 'Make a fist and rest your thumb alongside your index finger.',
   B: 'Hold four fingers straight and together, with your thumb across your palm.',
   C: 'Curve your fingers and thumb into the shape of a C.',
@@ -195,7 +192,18 @@ const handshapes = {
   Y: 'Extend your thumb and little finger and fold your three middle fingers down.',
 }
 
-function spell(label: string, letters: (keyof typeof handshapes)[]): Question[] {
+export type HandshapeLetter = keyof typeof handshapes
+
+export function isHandshapeLetter(letter: string): letter is HandshapeLetter {
+  return letter in handshapes
+}
+
+// Public-domain drawings (wpclipart.com, via Wikimedia Commons) in UI/public/asl/handshapes.
+export function handshapeSrc(letter: HandshapeLetter): string {
+  return `/asl/handshapes/${letter}.svg`
+}
+
+function spell(label: string, letters: HandshapeLetter[]): Question[] {
   return letters.map((letter, index) => ({
     id: `sign-${index + 1}-${letter.toLowerCase()}`, kind: 'signing', letter,
     prompt: `Fingerspell “${label}” · letter ${index + 1} of ${letters.length}: ${letter}`,
@@ -207,20 +215,26 @@ function ready(id: string, title: string, category: string, minutes: number, des
   return { id, title, category, duration: `${minutes} min`, status: 'ready', description, questions }
 }
 
+// Fingerspelling now lives only in the ASL course, so the English reviews no longer end with
+// it. Learners who had already reached those last questions keep the review as finished.
+function signingMovedToAsl(lesson: Omit<Lesson, 'symbol'>, removedQuestionCount: number): Omit<Lesson, 'symbol'> {
+  return { ...lesson, removedQuestionCount }
+}
+
 function sequence(items: Omit<Lesson, 'symbol'>[]): Lesson[] {
   return items.map((lesson, index) => ({ ...lesson, symbol: String(index + 1).padStart(2, '0') }))
 }
 
 const foundationsWithReview = sequence([
   ...foundations,
-  ready('foundations-check', 'Use your first words', 'Mixed review', 10,
-    'Recall familiar words, rebuild a sentence, and practice saying, writing, and fingerspelling.', [
+  signingMovedToAsl(ready('foundations-check', 'Use your first words', 'Mixed review', 10,
+    'Recall familiar words, rebuild a sentence, and practice saying and writing.', [
       choose('spoiled', 'The milk smells sour. Which word describes it?', ['June', 'bad', 'back'], 1, 'Food that has spoiled can be described as bad.'),
       choose('returned', 'Mia left and then returned. Which sentence fits?', ['Mia is back.', 'Mia is in June.', 'Mia will leave.'], 0, '“Back” here means she has returned.'),
       arrange('month', 'Say that June is a month.', ['a', 'month.', 'June', 'is'], [2, 3, 0, 1]),
       write('boat', 'Type the verb for scooping water out of a boat.', ['bail'], '“Bail” means to scoop water out in this context.', 'It begins with B and has four letters.'),
-      say('back'), say('bad'), writeLetter('bad', 'b'), writeLetter('bad', 'd'), ...spell('BAD', ['B', 'A', 'D']),
-    ]),
+      say('back'), say('bad'), writeLetter('bad', 'b'), writeLetter('bad', 'd'),
+    ]), 3),
 ])
 
 const introduceYourself = sequence([
@@ -231,15 +245,14 @@ const introduceYourself = sequence([
   ready('write-a-name', 'Write a name', 'Handwriting', 4, 'Practice three letters in the name Maya.', [
     writeLetter('Maya', 'M'), writeLetter('Maya', 'a'), writeLetter('Maya', 'y'),
   ]),
-  ready('fingerspell-maya', 'Fingerspell Maya', 'ASL fingerspelling', 4, 'Use the camera to practice the four letters in Maya.', spell('MAYA', ['M', 'A', 'Y', 'A'])),
   introductions[3],
-  ready('introduce-yourself-at-a-club', 'Introduce yourself at a club', 'Mixed review', 10, 'Meet someone at a morning club meeting and practice a name in several ways.', [
+  signingMovedToAsl(ready('introduce-yourself-at-a-club', 'Introduce yourself at a club', 'Mixed review', 10, 'Meet someone at a morning club meeting and practice a name in several ways.', [
     choose('arrival', 'You arrive at a club meeting at 9 a.m. What can you say to greet the group?', ['Good night.', 'See you later.', 'Good morning.'], 2, '“Good morning” works when you arrive in the morning.'),
     write('guest', 'You’re Maya. Type a short reply to “Hello, what’s your name?”', ["I'm Maya", 'I am Maya', 'My name is Maya', "My name's Maya"], '“I’m Maya” introduces you in a few words.', 'Say “I’m” or “My name is” and give the name Maya.'),
     arrange('meet', 'Say that you’re glad to meet the other person.', ['meet', 'Nice', 'you.', 'to'], [1, 3, 0, 2]),
     say('Good morning'), say('My name is Maya'), say('Nice to meet you'),
-    writeLetter('Maya', 'M'), writeLetter('Maya', 'y'), ...spell('MAYA', ['M', 'A', 'Y', 'A']),
-  ]),
+    writeLetter('Maya', 'M'), writeLetter('Maya', 'y'),
+  ]), 4),
 ])
 
 const requests = sequence([
@@ -264,13 +277,12 @@ const requests = sequence([
   ready('write-object-letters', 'Write letters in “cup” and “pen”', 'Handwriting', 4, 'Practice three lowercase shapes from the objects in this unit.', [
     writeLetter('cup', 'c'), writeLetter('cup', 'u'), writeLetter('pen', 'p'),
   ]),
-  ready('fingerspell-cup', 'Fingerspell CUP', 'ASL fingerspelling', 4, 'Practice the letters of an object you can ask for.', spell('CUP', ['C', 'U', 'P'])),
-  ready('borrow-a-pen', 'Borrow a pen', 'Mixed review', 10, 'Make a request, answer a follow-up, and work with the word “pen” across several activities.', [
+  signingMovedToAsl(ready('borrow-a-pen','Borrow a pen', 'Mixed review', 10, 'Make a request, answer a follow-up, and work with the word “pen” across several activities.', [
     choose('need', 'You’re about to write, but you have nothing to write with. What should you ask for?', ['A cup', 'A pen', 'A bag'], 1, 'Ask for a pen when you need something to write with.'),
     write('request', 'Write a question asking to have a pen.', ['Can I have a pen', 'Could I have a pen', 'May I have a pen', 'Can I have a pen please', 'Could I have a pen please', 'May I have a pen please'], '“Can I have a pen?” makes your request clear.', 'Begin with “Can I have” and name the object.'),
     choose('follow-up', 'Your classmate asks “Black or blue?” You want black ink. What do you say?', ['The black one, please.', 'The blue one, please.', 'I want a cup.'], 0, '“The black one” identifies the pen you want.'),
-    say('Can I have a pen'), say('Thank you'), writeLetter('pen', 'p'), writeLetter('pen', 'e'), ...spell('PEN', ['P', 'E', 'N']),
-  ]),
+    say('Can I have a pen'), say('Thank you'), writeLetter('pen', 'p'), writeLetter('pen', 'e'),
+  ]), 3),
 ])
 
 const routines = sequence([
@@ -294,14 +306,13 @@ const routines = sequence([
   ready('write-day-letters', 'Write letters in “day”', 'Handwriting', 4, 'Practice the lowercase shapes that make up “day”.', [
     writeLetter('day', 'd'), writeLetter('day', 'a'), writeLetter('day', 'y'),
   ]),
-  ready('fingerspell-day', 'Fingerspell DAY', 'ASL fingerspelling', 4, 'Form each letter in “day” with the camera.', spell('DAY', ['D', 'A', 'Y'])),
-  ready('share-a-morning-schedule', 'Share a morning schedule', 'Mixed review', 10, 'Read a schedule and describe what happens, then practice letters from “day”.', [
+  signingMovedToAsl(ready('share-a-morning-schedule','Share a morning schedule', 'Mixed review', 10, 'Read a schedule and describe what happens, then practice letters from “day”.', [
     choose('time', 'Maya wakes at 7:30 and leaves at 9:00. When does she wake up?', ['At seven thirty', 'At seven', 'At nine'], 0, '7:30 is seven thirty.'),
     choose('order', 'Maya eats at eight and leaves at nine. What comes last?', ['Waking up', 'Eating', 'Leaving'], 2, 'Nine comes after seven thirty and eight.'),
     arrange('tell', 'You are Maya. Say when you leave home.', ['home', 'I', 'at nine.', 'leave'], [1, 3, 0, 2]),
     write('wake', 'Write a sentence saying you wake up at 7:30.', ['I wake up at 7:30', 'I wake up at seven thirty', 'I wake up at half past seven'], '“I wake up at seven thirty” describes your wake-up time.', 'Start with “I wake up at” and give the time.'),
-    say('I eat breakfast'), say('I leave home after breakfast'), writeLetter('day', 'd'), writeLetter('day', 'y'), ...spell('DAY', ['D', 'A', 'Y']),
-  ]),
+    say('I eat breakfast'), say('I leave home after breakfast'), writeLetter('day', 'd'), writeLetter('day', 'y'),
+  ]), 3),
 ])
 
 const directions = sequence([
@@ -325,13 +336,12 @@ const directions = sequence([
   ready('write-map-letters', 'Write letters in “map”', 'Handwriting', 4, 'Compare three lowercase letters with their references.', [
     writeLetter('map', 'm'), writeLetter('map', 'a'), writeLetter('map', 'p'),
   ]),
-  ready('fingerspell-map', 'Fingerspell MAP', 'ASL fingerspelling', 4, 'Practice forming each letter in “map”.', spell('MAP', ['M', 'A', 'P'])),
-  ready('find-the-bus-stop', 'Find the bus stop', 'Mixed review', 10, 'Ask for directions, interpret a new route, and practice the letters in “map”.', [
+  signingMovedToAsl(ready('find-the-bus-stop','Find the bus stop', 'Mixed review', 10, 'Ask for directions, interpret a new route, and practice the letters in “map”.', [
     write('ask', 'Write a question asking where the bus stop is.', ['Where is the bus stop', "Where's the bus stop", 'Could you tell me where the bus stop is', 'How do I get to the bus stop', 'Excuse me where is the bus stop'], '“Where is the bus stop?” clearly names your destination.', 'Start your question with “Where is” and name the place.'),
     choose('route', '“Turn left at the café, then look beside the library.” Where is the bus stop?', ['Inside the café', 'Beside the library', 'Before the café'], 1, '“Beside the library” gives the final location.'),
     arrange('instruct', 'Tell someone to go straight and then turn left.', ['turn', 'Go', 'then', 'left.', 'straight,'], [1, 4, 2, 0, 3]),
-    say('Go straight'), say('Turn left'), writeLetter('map', 'm'), writeLetter('map', 'p'), ...spell('MAP', ['M', 'A', 'P']),
-  ]),
+    say('Go straight'), say('Turn left'), writeLetter('map', 'm'), writeLetter('map', 'p'),
+  ]), 3),
 ])
 
 const cafe = sequence([
@@ -355,14 +365,13 @@ const cafe = sequence([
   ready('write-tea-letters', 'Write letters in “tea”', 'Handwriting', 4, 'Practice the three lowercase letters you see on the menu.', [
     writeLetter('tea', 't'), writeLetter('tea', 'e'), writeLetter('tea', 'a'),
   ]),
-  ready('fingerspell-tea', 'Fingerspell TEA', 'ASL fingerspelling', 4, 'Practice all three letters in “tea”.', spell('TEA', ['T', 'E', 'A'])),
-  ready('order-at-a-cafe', 'Order at a café', 'Mixed review', 10, 'Read a menu, place an order, and respond to the server.', [
+  signingMovedToAsl(ready('order-at-a-cafe','Order at a café', 'Mixed review', 10, 'Read a menu, place an order, and respond to the server.', [
     choose('menu', 'Tea is $2, soup is $4, and toast is $3. What costs exactly $4?', ['Tea', 'Toast', 'Soup'], 2, 'The menu lists soup at four dollars.'),
     write('order', 'You want tea. Type a polite order.', ['Can I have some tea', 'Can I have some tea please', 'Can I have tea please', "I'd like tea", "I'd like tea please", "I'd like some tea", "I'd like some tea please", 'I would like tea', 'I would like some tea', 'Tea please'], '“I’d like tea, please” is one way to order.', 'Try “I’d like” followed by what you want.'),
     choose('where', 'The server asks “For here or to go?” You need to leave soon. What do you say?', ['To go, please.', 'For here, please.', 'How much is it?'], 0, '“To go” means you want to take the order with you.'),
     arrange('close', 'Tell the server you’re done ordering and thank them.', ['all,', 'That’s', 'thank', 'you.'], [1, 0, 2, 3]),
-    say('Can I have some tea'), say('How much is the soup'), writeLetter('tea', 't'), writeLetter('tea', 'e'), ...spell('TEA', ['T', 'E', 'A']),
-  ]),
+    say('Can I have some tea'), say('How much is the soup'), writeLetter('tea', 't'), writeLetter('tea', 'e'),
+  ]), 3),
 ])
 
 const vocabularyQuestions: Record<string, Question[]> = {
@@ -471,3 +480,22 @@ export const lessonUnits = [
 }))
 
 export const lessons = lessonUnits.flatMap((unit) => unit.lessons)
+
+// The camera-checked fingerspelling lessons belong to the ASL course. Their lesson and question
+// IDs are unchanged from when they sat in the English units, so saved progress still matches.
+export const fingerspellingLessons: Lesson[] = [
+  {
+    id: 'sign-it', title: 'Sign it', category: 'Fingerspelling', symbol: 'BAD', duration: '3 min', status: 'ready',
+    description: 'Fingerspell the letters in “bad” using the live ASL recognizer.',
+    questions: [
+      { id: 'sign-b', kind: 'signing', letter: 'B', prompt: 'Fingerspell the letter B.', cue: handshapes.B },
+      { id: 'sign-a', kind: 'signing', letter: 'A', prompt: 'Fingerspell the letter A.', cue: handshapes.A },
+      { id: 'sign-d', kind: 'signing', letter: 'D', prompt: 'Fingerspell the letter D.', cue: handshapes.D },
+    ],
+  },
+  { ...ready('fingerspell-maya', 'Fingerspell Maya', 'Fingerspelling', 4, 'Use the camera to practice the four letters in Maya.', spell('MAYA', ['M', 'A', 'Y', 'A'])), symbol: 'MAYA' },
+  { ...ready('fingerspell-cup', 'Fingerspell CUP', 'Fingerspelling', 4, 'Practice the letters of an object you can ask for.', spell('CUP', ['C', 'U', 'P'])), symbol: 'CUP' },
+  { ...ready('fingerspell-day', 'Fingerspell DAY', 'Fingerspelling', 4, 'Form each letter in “day” with the camera.', spell('DAY', ['D', 'A', 'Y'])), symbol: 'DAY' },
+  { ...ready('fingerspell-map', 'Fingerspell MAP', 'Fingerspelling', 4, 'Practice forming each letter in “map”.', spell('MAP', ['M', 'A', 'P'])), symbol: 'MAP' },
+  { ...ready('fingerspell-tea', 'Fingerspell TEA', 'Fingerspelling', 4, 'Practice all three letters in “tea”.', spell('TEA', ['T', 'E', 'A'])), symbol: 'TEA' },
+]

@@ -94,7 +94,7 @@ function SpeakingSession({
     <section aria-label="Speaking activity" className="min-w-0 [overflow-wrap:anywhere]">
       {feedbackPlay && <NabuAnswerAnimation key={feedbackPlay.id} correct={feedbackPlay.correct} recovered={feedbackPlay.recovered} onDone={() => setFeedbackPlay(null)} />}
       {showHeading && <h2 className="mb-5 text-2xl font-medium">{expectedText && showExpectedText ? `Say “${expectedText}”` : 'Your response'}</h2>}
-      {exerciseId && language && language !== 'en' && expectedText && (
+      {language && language !== 'en' && expectedText && (
         <div className="mb-4"><ListenControls word={expectedText} language={language} /></div>
       )}
       {referenceError && <p className="mb-4 text-sm text-muted-foreground">{referenceError}</p>}

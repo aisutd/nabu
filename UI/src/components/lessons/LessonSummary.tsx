@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lesson } from '../../data/lessons'
-import { courseLessonHref, courseLessons, courseNames, courseProgressKeys } from '../../data/courses'
+import { courseLessonHref, courseLessons, courseNames } from '../../data/courses'
 import type { CourseId } from '../../data/courses'
-import { lessonSummary, parseProgress } from '../../data/lesson_progress'
-import { buildAslCourse, itemAfter, itemHref, itemTitle, readPracticeProgress } from '../../data/asl_catalog'
-import useAslAvailability from '../../hooks/use_asl_availability'
-import useAslCatalog from '../../hooks/use_asl_catalog'
+import { lessonSummary } from '../../data/lesson_progress'
 import type { LessonProgress } from '../../data/lesson_progress'
 import { courseClaims, rankedBands } from '../../data/course_ranks'
 import { passedLessonIds, rankPrerequisite } from '../../data/lesson_map'
@@ -32,9 +29,7 @@ function claimClay(lessonId: string, course: CourseId): Reward {
   const now = new Date()
   const finished = claimLesson(before, lessonId, now, course)
   // Completing a checkpoint also awards clay for the earlier lessons in the same rank.
-  const jump = course !== 'asl'
-    ? claimPassedLessons(finished.ledger, passedLessonIds({}, courseClaims(course, finished.ledger.claimed), rankedBands[course]), now, course)
-    : { ledger: finished.ledger, earned: 0, count: 0 }
+  const jump = claimPassedLessons(finished.ledger, passedLessonIds({}, courseClaims(course, finished.ledger.claimed), rankedBands[course]), now, course)
   const { ledger } = jump
   const reward = { earned: finished.earned + jump.earned, balance: clayBalance(ledger), saved: ledger === before || saveLedger(ledger), passed: jump.count }
   claimsThisVisit.set(lessonId, reward)
@@ -64,27 +59,11 @@ function clayDuration() {
 
 const nextLinkLook = 'inline-flex min-h-12 items-center rounded-lg bg-primary px-5 py-3 font-bold text-primary-foreground'
 
-// ASL follows its course order (a unit's warm-up leads into that unit's next step), skipping
-// anything finished or known to be unavailable. Without the catalog it is the original order.
-function AslNextLink({ lessonId }: { lessonId: string }) {
-  const catalog = useAslCatalog()
-  const known = useAslAvailability()
-  const [checks] = useState(() => ({ lessonRuns: readAslLessonRuns(), practice: readPracticeProgress() }))
-  const units = buildAslCourse(catalog.status === 'ready' ? catalog.units : null, courseLessons('asl'))
-  const next = itemAfter(units, `lesson:${lessonId}`, { ...checks, known })
-  if (!next) return null
-  return <a href={itemHref(next)} className={nextLinkLook}>Next: {itemTitle(next)} →</a>
-}
-
-function readAslLessonRuns() {
-  try { return parseProgress(localStorage.getItem(courseProgressKeys.asl), courseLessons('asl')) } catch { return {} }
-}
-
 type SummaryProps = {
   lesson: Lesson
   progress: LessonProgress
   completion: Completion | null
-  // First rank with unfinished lessons. Unset for ASL.
+  // First rank with unfinished lessons.
   unfinished?: RankBand
   onRestart: () => void
   course?: CourseId
@@ -95,7 +74,7 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
   // The next lesson in this lesson's own course, at that course's address, skipping locked ranks.
   const inCourse = courseLessons(course)
   const next = inCourse.slice(inCourse.findIndex((item) => item.id === lesson.id) + 1)
-    .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished, course === 'asl' ? undefined : rankedBands[course]))
+    .find((item) => item.status === 'ready' && !rankPrerequisite(item.id, unfinished, rankedBands[course]))
   const [reward] = useState(() => claimClay(lesson.id, course))
   const balls = useRef<HTMLSpanElement>(null)
   const [cheerFinished, setCheerFinished] = useState(false)
@@ -171,7 +150,7 @@ export default function LessonSummary({ lesson, progress, completion, unfinished
     </dl>
     <p className="mt-4 text-xs text-muted-foreground">Completion records participation in this lesson.</p>
     <div className="mt-7 flex flex-wrap gap-3">
-      {course === 'asl' ? <AslNextLink lessonId={lesson.id} /> : next && <a href={courseLessonHref(course, next.id)} className={nextLinkLook}>Next lesson →</a>}
+      {next && <a href={courseLessonHref(course, next.id)} className={nextLinkLook}>Next lesson →</a>}
       <a href={courseLessonHref(course, '')} className="inline-flex min-h-12 items-center rounded-lg border px-5 py-3 font-bold hover:bg-secondary">Back to lessons</a>
       <button type="button" onClick={onRestart} className="min-h-12 rounded-lg px-4 py-3 text-sm font-bold text-muted-foreground underline underline-offset-4">Practice again</button>
     </div>

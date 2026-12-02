@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { unitWords } from '../../data/lessons'
 import type { Lesson } from '../../data/lessons'
+import { runLength } from '../../data/lesson_progress'
 import type { ProgressMap } from '../../data/lesson_progress'
 import { learningDashboard } from '../../data/learner_dashboard'
 import { firstUnfinishedRank, lessonTileId, searchLessons, withPassedLessons } from '../../data/lesson_map'
-import { courseLessonHref, courseLessons, courseNames, parseLessonRoute } from '../../data/courses'
-import type { SpokenCourse } from '../../data/courses'
+import type { RankBand } from '../../data/lesson_map'
+import { aslWords, courseLessonHref, courseLessons, courseNames, parseLessonRoute } from '../../data/courses'
+import type { CourseId } from '../../data/courses'
 import { courseClaims, nextRankedLesson, rankedBands } from '../../data/course_ranks'
 import { dayKey } from '../../data/pronunciation_progress'
 import { readLedger } from '../../data/clay'
@@ -15,6 +17,7 @@ import useTimeAway from '../../hooks/use_time_away'
 import CourseSwitch from '../learner/CourseSwitch'
 import LessonMap from './LessonMap'
 import LessonSearchResults from './LessonSearchResults'
+import AslServicePractice from './AslActivityList'
 import NabuPortrait from '../learner/NabuPortrait'
 
 // Remembers which lesson was opened so coming back lands on its tile, once.
@@ -65,14 +68,15 @@ function systemPrefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-type NextLessonProps = { course: SpokenCourse; lesson: Lesson; cursor: number; refreshing: boolean; extraAction?: ReactNode }
+// total: the questions in the run so far, counting any coming back after a miss.
+type NextLessonProps = { course: CourseId; lesson: Lesson; cursor: number; total: number; refreshing: boolean; extraAction?: ReactNode }
 
 // Kiln colour is only the top band and border; every word sits on the card surface,
 // because the kiln tones are too weak behind text.
-function NextLessonCard({ course, lesson, cursor, refreshing, extraAction }: NextLessonProps) {
+function NextLessonCard({ course, lesson, cursor, total, refreshing, extraAction }: NextLessonProps) {
   const label = refreshing ? 'Refresh to mend the tablet' : cursor ? 'Continue' : 'Next lesson'
   const detail = refreshing ? 'Finish it again to mend your tablet.'
-    : cursor ? `${cursor} of ${lesson.questions.length} questions done` : lesson.duration
+    : cursor ? `${cursor} of ${total} questions done` : lesson.duration
   const action = refreshing ? 'Refresh' : cursor ? 'Resume' : 'Start'
   return (
     <section aria-label="Your next lesson" className="overflow-hidden rounded-xl border-2 border-kiln-3 bg-card shadow-card">
@@ -92,7 +96,7 @@ function NextLessonCard({ course, lesson, cursor, refreshing, extraAction }: Nex
   )
 }
 
-function AllCompleteCard({ course }: { course: SpokenCourse }) {
+function AllCompleteCard({ course }: { course: CourseId }) {
   return (
     <section aria-label="All lessons complete" className="rounded-xl border bg-card p-5 shadow-card">
       <p className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase">Every lesson complete</p>
@@ -110,7 +114,16 @@ function EnglishLessonHub({ progress }: { progress: ProgressMap }) {
     refreshing={next !== undefined && refreshLessons.some((lesson) => lesson.id === next.id)} />
 }
 
-export default function LessonHub({ course, progress }: { course: SpokenCourse; progress: ProgressMap }) {
+// The phrases said aloud in the unit holding the next lesson (the first unit when all are done).
+function currentUnitPhrases(bands: RankBand[], next?: Lesson): string[] {
+  const items = bands.flatMap((band) => band.runs.flatMap((run) => run.lessons))
+  const unit = (items.find((item) => item.lesson.id === next?.id) ?? items[0])?.unit.number
+  const phrases = items.filter((item) => item.unit.number === unit)
+    .flatMap(({ lesson }) => lesson.questions.flatMap((question) => question.kind === 'speaking' ? [question.word] : []))
+  return [...new Set(phrases)]
+}
+
+export default function LessonHub({ course, progress }: { course: CourseId; progress: ProgressMap }) {
   if (course === 'english') return <EnglishLessonHub progress={progress} />
   const today = new Date()
   const weekStart = new Date(today)
@@ -128,7 +141,7 @@ export default function LessonHub({ course, progress }: { course: SpokenCourse; 
 }
 
 function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing }: {
-  course: SpokenCourse; progress: ProgressMap; next?: Lesson; completedThisWeek: number; refreshing: boolean
+  course: CourseId; progress: ProgressMap; next?: Lesson; completedThisWeek: number; refreshing: boolean
 }) {
   const [search, setSearch] = useState('')
   const [rankSound, setRankSound] = useState(readRankSound)
@@ -138,8 +151,7 @@ function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing
   const claimed = courseClaims(course, readLedger().claimed)
   const unfinished = firstUnfinishedRank(progress, claimed, bands)
   const climbed = withPassedLessons(progress, claimed, bands)
-  const vocabulary = course === 'english' ? unitWords : courseLessons(course)
-    .flatMap(({ questions }) => questions.flatMap((question) => question.kind === 'speaking' ? [question.word] : []))
+  const vocabulary = course === 'english' ? unitWords : course === 'asl' ? aslWords : currentUnitPhrases(bands, next)
   // A finished lesson being refreshed starts over, so it shouldn't say "Resume".
   const nextCursor = next && !refreshing ? progress[next.id]?.cursor ?? 0 : 0
   const query = search.trim()
@@ -211,9 +223,9 @@ function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing
         <div>{query ? <LessonSearchResults results={results} progress={climbed} course={course} unfinished={unfinished} /> : <LessonMap progress={climbed} course={course} unfinished={unfinished} recommendedId={next?.id} rankSound={rankSound} />}</div>
         {/* Wide screens: pinned beside the climb, just under the header. Phones: after the climb. */}
         <aside className="grid gap-4 lg:sticky lg:top-[calc(var(--climb-header-h,0px)+0.75rem)]">
-          {!query && <div className="lg:hidden">{next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} refreshing={refreshing} extraAction={jumpButton} /> : <AllCompleteCard course={course} />}</div>}
+          {!query && <div className="lg:hidden">{next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} total={runLength(progress[next.id], next)} refreshing={refreshing} extraAction={jumpButton} /> : <AllCompleteCard course={course} />}</div>}
           <div className="hidden gap-4 lg:grid">
-            {next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} refreshing={refreshing} /> : <AllCompleteCard course={course} />}
+            {next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} total={runLength(progress[next.id], next)} refreshing={refreshing} /> : <AllCompleteCard course={course} />}
             {jumpButton}
             <NabuPortrait className="relative mx-auto size-32" />
           </div>
@@ -238,6 +250,7 @@ function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing
         <span className="mr-1 text-sm font-bold text-muted-foreground">Your words</span>
         {vocabulary.map((word) => <span key={word} className="rounded-full border bg-card px-3 py-1 text-sm">{word}</span>)}
       </div>
+      {course === 'asl' && !query && <AslServicePractice />}
     </div>
   )
 }

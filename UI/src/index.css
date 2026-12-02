@@ -74,8 +74,6 @@
   --path-5: #5F3019;
   --path-6: #4A2312;
   --path-7: #33170B;
-  /* Progress rail green from the demo; a shape, so it needs 3:1 against the kiln bands, not text contrast. */
-  --rail: #4F7F31;
   --size-tile: 3.5rem;
   --size-tile-current: 4.5rem;
   --size-lesson-card: 16rem;
@@ -153,7 +151,6 @@
   --color-progress-fill-foreground: var(--progress-fill-foreground);
   --color-progress-fill-edge: var(--progress-fill-edge);
   --color-clay-text: var(--clay-text);
-  --color-rail: var(--rail);
   --shadow-card: 0 2px 4px oklch(0.290 0.041 57.5 / 0.03), 0 8px 24px oklch(0.290 0.041 57.5 / 0.06);
 }
 

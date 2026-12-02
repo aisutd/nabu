@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ProgressMap } from '../../data/lesson_progress'
-import { courseLessonHref, courseLessons } from '../../data/courses'
+import { courseLessonHref } from '../../data/courses'
 import {
   buildAslCourse, findPractice, flowStepNames, flowStepOf, itemAfter, itemHref, itemTitle,
   practiceClayId, practiceStatus, readPracticeProgress, recordPracticeDone, savePracticeProgress,
@@ -68,7 +68,8 @@ export default function AslPractice({ questionId, lessonRuns }: { questionId: st
   const [tryNumber, setTryNumber] = useState(0)
 
   if (catalog.status === 'loading') return <p role="status" className="rounded-xl border bg-card p-6 font-semibold shadow-card">Loading this practice…</p>
-  const units = buildAslCourse(catalog.units, courseLessons('asl'))
+  // Only the service's own practice: the fixed lessons are on the ASL climb.
+  const units = buildAslCourse(catalog.units, [])
   const found = findPractice(units, questionId)
   if (!found) return <NotFound status={catalog.status} />
 

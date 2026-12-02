@@ -1,7 +1,8 @@
 import type { Lesson } from '../../data/lessons'
+import { runLength } from '../../data/lesson_progress'
 import type { ProgressMap } from '../../data/lesson_progress'
 import { courseLessonHref, courseLessons } from '../../data/courses'
-import type { SpokenCourse } from '../../data/courses'
+import type { CourseId } from '../../data/courses'
 import { courseClaims, rankedBands } from '../../data/course_ranks'
 import { climbPosition, withPassedLessons } from '../../data/lesson_map'
 import { readLedger } from '../../data/clay'
@@ -10,7 +11,7 @@ import ClayTablet from './ClayTablet'
 import NabuPortrait from './NabuPortrait'
 
 type Props = {
-  course?: SpokenCourse
+  course?: CourseId
   progress: ProgressMap
   next?: Lesson
   mood: TabletMood
@@ -69,7 +70,7 @@ export default function HomeProgressCard({ course = 'english', progress, next, m
           {next && (
             <p className="min-w-0 text-sm">
               <span className="block font-heading text-lg leading-tight font-semibold">{next.title}</span>
-              <span className="text-muted-foreground">{refreshing ? 'Refresh to mend the tablet' : cursor ? `${cursor} of ${next.questions.length} questions done` : next.duration}</span>
+              <span className="text-muted-foreground">{refreshing ? 'Refresh to mend the tablet' : cursor ? `${cursor} of ${runLength(progress[next.id], next)} questions done` : next.duration}</span>
             </p>
           )}
         </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Lesson } from '../../data/lessons'
-import { emptyProgress } from '../../data/lesson_progress'
+import { attemptsThisTurn, currentQuestion, emptyProgress, isReturningTurn, missedTurns, runLength } from '../../data/lesson_progress'
 import type { LessonProgress } from '../../data/lesson_progress'
 import { firstUnfinishedRank } from '../../data/lesson_map'
 import { courseClaims, rankedBands } from '../../data/course_ranks'
@@ -20,14 +20,14 @@ export default function LessonRunner({ lesson, store, course = 'english' }: { le
   const progress = store.progress[lesson.id] ?? emptyProgress()
   const claimed = courseClaims(course, readLedger().claimed)
   const english = course === 'english'
-  const bands = course === 'asl' ? undefined : rankedBands[course]
-  const unfinished = bands ? firstUnfinishedRank(store.progress, claimed, bands) : undefined
+  const bands = rankedBands[course]
+  const unfinished = firstUnfinishedRank(store.progress, claimed, bands)
 
   function afterAdvance(run: LessonProgress) {
     if (run.completed && !progress.completed) {
       const refresh = english ? readTimeAway().refresh.find((entry) => entry.lessonId === lesson.id) : undefined
       const repaired = !!refresh && isMended(refresh, run)
-      const after = bands ? firstUnfinishedRank({ ...store.progress, [lesson.id]: run }, claimed, bands) : undefined
+      const after = firstUnfinishedRank({ ...store.progress, [lesson.id]: run }, claimed, bands)
       const rank = unfinished && after && after.number > unfinished.number ? after.name : undefined
       const cheer = lesson.questions.some(({ kind }) => kind === 'choice' || kind === 'sentence' || kind === 'text')
       setCompletion({ repaired, rank, cheer })
@@ -40,14 +40,18 @@ export default function LessonRunner({ lesson, store, course = 'english' }: { le
     store.restart(lesson)
   }} />
 
-  const question = lesson.questions[progress.cursor]
-  const previous = progress.attempts.filter((attempt) => attempt.questionId === question.id).at(-1)
+  const question = currentQuestion(progress, lesson)
+  if (!question) return null
+  const turn = progress.cursor
+  const previous = attemptsThisTurn(progress, lesson, question).at(-1)
 
-  return <LessonShell lesson={lesson} cursor={progress.cursor} busy={busy} backHref={courseLessonHref(course, '')} courseName={courseNames[course]}>
-    <QuestionActivity key={`${lesson.id}:${question.id}`} question={question} previous={previous}
-      onAttempt={(attempt) => store.record(lesson, attempt)}
+  // Keyed by turn as well, so a question coming back starts fresh.
+  return <LessonShell lesson={lesson} cursor={turn} total={runLength(progress, lesson)} busy={busy} backHref={courseLessonHref(course, '')} courseName={courseNames[course]}>
+    <QuestionActivity key={`${lesson.id}:${question.id}:${turn}`} question={question} previous={previous}
+      missedBefore={missedTurns(progress, lesson, question, turn - 1)} returning={isReturningTurn(progress, lesson)}
+      onAttempt={(attempt) => store.record(lesson, { ...attempt, position: turn })}
       onAdvance={() => afterAdvance(store.advance(lesson))}
-      onSkip={(attempt) => afterAdvance(store.skip(lesson, attempt))}
+      onSkip={(attempt) => afterAdvance(store.skip(lesson, { ...attempt, position: turn }))}
       onBusyChange={setBusy} />
   </LessonShell>
 }
