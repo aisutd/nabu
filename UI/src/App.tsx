@@ -9,6 +9,7 @@ import ASLPage from './pages/asl/ASLPage'
 import HandwritingPage from './pages/handwriting/HandwritingPage'
 import ProfilePage from './pages/profile/ProfilePage'
 import SettingsPage from './pages/settings/SettingsPage'
+import ShopPage from './pages/shop/ShopPage'
 
 function currentPage(): PageId {
   const path = window.location.hash.slice(1)
@@ -25,6 +26,7 @@ const pages = {
   handwriting: HandwritingPage,
   profile: ProfilePage,
   settings: SettingsPage,
+  shop: ShopPage,
 }
 
 export default function App() {

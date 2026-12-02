@@ -54,7 +54,7 @@ export default function HomePage() {
         </a>
       </header>
       {dailyReminder && !dashboard.activity[dashboard.today] && <p className="rounded-lg border bg-warning/15 p-3 text-sm">Your daily practice is ready. A lesson question or recorded take counts toward today.</p>}
-      {course === 'english' && timeAway.screen && <TimeAwayDialog mood={timeAway.screen} daysAway={timeAway.daysAway} refreshCount={timeAway.refreshLessons.length} next={next} onClose={timeAway.closeScreen} />}
+      {course === 'english' && timeAway.screen && <TimeAwayDialog mood={timeAway.screen} daysAway={timeAway.daysAway} refreshCount={timeAway.refreshLessons.length} bucketsUsed={timeAway.bucketsUsed} next={next} onClose={timeAway.closeScreen} />}
       <CourseSwitch />
       {course === 'asl'
         ? <AslProgressCard progress={aslProgress} mood={timeAway.mood} />

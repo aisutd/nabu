@@ -24,7 +24,7 @@ type Props = {
   onOpen: (lessonId: string) => void
   onLeave: (lessonId: string) => void
   onClose: () => void
-  // Set once, just after jumping ahead: this tile's place in the water's rise up the climb.
+  // Set once, just after jumping ahead: this tile's place in the fill's rise up the climb.
   fillOrder?: number
 }
 
@@ -34,6 +34,7 @@ export default function LessonTile({ tile, href, progress, current, lockedBy, op
   const tileId = lessonTileId(lesson.id)
   const cardId = `${tileId}-card`
   const tileSize = current ? 'var(--size-tile-current)' : 'var(--size-tile)'
+  const symbol = lockedBy ? '🔒' : status.kind === 'completed' ? '✓' : position
   // The card opens on the side with more room: tile on the right, card on the left.
   const cardOnLeft = tile.side === 'right'
   const roomPercent = cardOnLeft ? tile.x : 100 - tile.x
@@ -63,9 +64,13 @@ export default function LessonTile({ tile, href, progress, current, lockedBy, op
         style={{ width: tileSize, height: tileSize }}
         // The cream ring inside the red outline keeps focus visible on every kiln band.
         className={`relative grid place-items-center overflow-hidden rounded-xl border-2 shadow-card focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-action focus-visible:ring-4 focus-visible:ring-card ${lockedBy ? 'border-kiln-6 bg-secondary text-muted-foreground' : current ? 'border-action bg-card ring-4 ring-action/30' : status.kind === 'start' ? 'border-dashed border-kiln-6 bg-card' : 'border-kiln-6 bg-card'}`}>
-        {!lockedBy && status.fill > 0 && <span aria-hidden="true" className={`absolute inset-x-0 bottom-0 border-t-2 border-water-surface bg-water ${fillOrder === undefined ? '' : 'tile-fill-rise'}`}
-          style={{ height: `${status.fill * 100}%`, ...(fillOrder === undefined ? {} : { '--fill-order': fillOrder } as CSSProperties) }} />}
-        <span aria-hidden="true" className="relative font-heading text-xl font-semibold">{lockedBy ? '🔒' : status.kind === 'completed' ? '✓' : position}</span>
+        <span aria-hidden="true" className="relative font-heading text-xl font-semibold">{symbol}</span>
+        {/* The fill holds a white copy of the number, sized to the whole tile and cut off at the
+            fill line, so the part under the fill is white on red and the rest stays dark on cream. */}
+        {!lockedBy && status.fill > 0 && <span aria-hidden="true" className={`absolute inset-x-0 bottom-0 overflow-hidden border-t-2 border-progress-fill-edge bg-progress-fill ${fillOrder === undefined ? '' : 'tile-fill-rise'}`}
+          style={{ height: `${status.fill * 100}%`, ...(fillOrder === undefined ? {} : { '--fill-order': fillOrder } as CSSProperties) }}>
+          <span className="absolute inset-x-0 bottom-0 grid place-items-center font-heading text-xl font-semibold text-progress-fill-foreground" style={{ height: `calc(${tileSize} - 4px)` }}>{symbol}</span>
+        </span>}
         <span className="sr-only">Lesson {position}: {lesson.title}, {lockedBy ? 'Locked' : status.label}{current ? ', recommended next' : ''}</span>
       </button>
       {/* The padding bridges the gap to the tile, so moving the mouse onto the card doesn't close it. */}

@@ -1,7 +1,7 @@
 import type { ProgressMap } from './lesson_progress'
 import type { CourseId } from './courses'
 
-// Clay balls are the currency the shop will spend; water is progress only. Clay lives apart
+// Clay balls are the currency the shop spends. Clay lives apart
 // from lesson progress because "Practice again" wipes a lesson's run: counting clay from
 // progress would take it back.
 export const clayKey = 'nabu.clay.v1'

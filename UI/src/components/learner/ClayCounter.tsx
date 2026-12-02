@@ -18,7 +18,7 @@ export function ClayBall({ className = '' }: { className?: string }) {
 type Gain = { amount: number; balance: number }
 
 // The summary's live message already announces new clay, so this counter stays quiet
-// for screen readers apart from its label.
+// for screen readers apart from its label. It's also the way into the shop.
 export default function ClayCounter({ className = '' }: { className?: string }) {
   const balance = useClay()
   const { reducedMotion } = useLearnerPreferences()
@@ -37,13 +37,13 @@ export default function ClayCounter({ className = '' }: { className?: string }) 
   }, [gain])
 
   return (
-    <p data-clay-counter className={`items-center gap-1.5 rounded-full border bg-card py-1 pr-3 pl-2 shadow-card ${className}`}>
+    <a href="#/shop" data-clay-counter className={`min-h-11 items-center gap-1.5 rounded-full border bg-card py-1 pr-3 pl-2 shadow-card hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`}>
       <span className="sr-only">Clay: </span>
       <ClayBall className="size-6 shrink-0" />
       <span className="font-heading text-lg leading-none font-semibold">{balance}</span>
-      <span className="sr-only"> balls</span>
+      <span className="sr-only"> balls. Open the shop</span>
       {/* The sidebar sits outside the app's reduced-motion wrapper, so the setting is checked here too. */}
       {gain && <span key={gain.balance} aria-hidden="true" className={`text-sm font-extrabold text-clay-text ${reducedMotion ? '' : 'clay-gain'}`}>+{gain.amount}</span>}
-    </p>
+    </a>
   )
 }

@@ -105,7 +105,7 @@ export function passedLessonIds(progress: ProgressLookup, claimed: Record<string
   })
 }
 
-// Progress as the climb sees it: passed lessons look finished (full of water, ✓), marked `passed`.
+// Progress as the climb sees it: passed lessons look finished (filled, ✓), marked `passed`.
 export function withPassedLessons(progress: ProgressLookup, claimed: Record<string, string>, bands = accessBands): Record<string, LessonProgress> {
   const climbed: Record<string, LessonProgress> = {}
   for (const [id, run] of Object.entries(progress)) if (run) climbed[id] = run
