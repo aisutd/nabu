@@ -6,6 +6,7 @@ import type { LearnerPreferences } from '../../data/learner_preferences'
 import { unitWords } from '../../data/lessons'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import useLessonProgress from '../../hooks/use_lesson_progress'
+import { runLength } from '../../data/lesson_progress'
 import PracticeCalendar from './PracticeCalendar'
 import NabuGreeting from './NabuGreeting'
 
@@ -121,10 +122,10 @@ export default function ProfilePage() {
           <section className={card}>
             <h2 className="text-xl font-semibold">Your next lesson</h2>
             {next ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div><p className="font-bold">{next.title}</p><p className="text-sm text-muted-foreground">{progress[next.id]?.cursor ?? 0} of {next.questions.length} questions complete</p></div>
+              <div><p className="font-bold">{next.title}</p><p className="text-sm text-muted-foreground">{progress[next.id]?.cursor ?? 0} of {runLength(progress[next.id], next)} questions complete</p></div>
               <a href={lessonHref(next.id)} className={`${primary} inline-flex items-center`}>{progress[next.id]?.cursor ? 'Resume lesson' : 'Start lesson'}</a>
             </div> : <a href="#/lesson" className="mt-3 inline-block font-bold text-primary">Review your lessons →</a>}
-            {next && <progress value={progress[next.id]?.cursor ?? 0} max={next.questions.length} aria-label="Next lesson progress" className="lesson-progress mt-4 block h-2 w-full" />}
+            {next && <progress value={progress[next.id]?.cursor ?? 0} max={runLength(progress[next.id], next)} aria-label="Next lesson progress" className="lesson-progress mt-4 block h-2 w-full" />}
           </section>
           <section className={card}>
             <h2 className="text-xl font-semibold">Completed lessons</h2>

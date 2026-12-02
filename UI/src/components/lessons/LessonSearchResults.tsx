@@ -1,11 +1,11 @@
 import type { ProgressMap } from '../../data/lesson_progress'
 import { courseLessonHref } from '../../data/courses'
-import type { SpokenCourse } from '../../data/courses'
+import type { CourseId } from '../../data/courses'
 import { rankedBands } from '../../data/course_ranks'
 import { rankPrerequisite, tileStatus } from '../../data/lesson_map'
 import type { MapLesson, RankBand } from '../../data/lesson_map'
 
-type Props = { results: MapLesson[]; progress: ProgressMap; course: SpokenCourse; unfinished?: RankBand }
+type Props = { results: MapLesson[]; progress: ProgressMap; course: CourseId; unfinished?: RankBand }
 
 export default function LessonSearchResults({ results, progress, course, unfinished }: Props) {
   if (!results.length) return null

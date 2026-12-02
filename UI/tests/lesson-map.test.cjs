@@ -23,7 +23,7 @@ test('every lesson is in exactly one rank, with the approved rank sizes', () => 
   const ids = map.englishRanksV1.flatMap((rank) => rank.lessonIds)
   assert.equal(new Set(ids).size, ids.length)
   assert.deepEqual(plain([...ids].sort()), plain(data.lessons.map((lesson) => lesson.id).sort()))
-  assert.deepEqual(plain(map.englishRanksV1.map((rank) => rank.lessonIds.length)), [10, 9, 7, 6, 5, 4, 2])
+  assert.deepEqual(plain(map.englishRanksV1.map((rank) => rank.lessonIds.length)), [9, 8, 6, 5, 4, 3, 2])
 })
 
 test('the map keeps curriculum order and shows each unit heading once, then continued', () => {
@@ -91,7 +91,7 @@ test('search matches unit, title, description and category, ignoring accents and
   assert.ok(map.searchLessons('CAFE').some((item) => item.lesson.id === 'order-at-a-cafe'))
   assert.ok(map.searchLessons('introduce yourself').every((item) => item.unit.number === 2 || /introduce yourself/i.test(item.lesson.title + item.lesson.description)))
   assert.ok(map.searchLessons('picture matching').some((item) => item.lesson.id === 'meet-the-words'))
-  assert.ok(map.searchLessons('Foundations').length >= 7)
+  assert.ok(map.searchLessons('Foundations').length >= 6)
 })
 
 test('the climb puts lesson 1 at the bottom and keeps curriculum order going up', () => {
@@ -125,14 +125,14 @@ test('climb position follows the next lesson, rank by rank', () => {
   const bands = map.buildLessonMap()
   const done = (ids) => Object.fromEntries(ids.map((id) => [id, { cursor: 1, completed: true, attempts: [] }]))
   const fresh = map.climbPosition({}, 'meet-the-words')
-  assert.deepEqual(plain([fresh.band.name, fresh.done, fresh.total, fresh.nextRankName, fresh.allDone]), ['Clay Gatherer', 0, 10, 'Tablet-House Student', false])
+  assert.deepEqual(plain([fresh.band.name, fresh.done, fresh.total, fresh.nextRankName, fresh.allDone]), ['Clay Gatherer', 0, 9, 'Tablet-House Student', false])
   const firstRank = done(bands[0].lessonIds)
   const second = map.climbPosition(firstRank, bands[1].lessonIds[0])
-  assert.deepEqual(plain([second.band.number, second.done, second.total]), [2, 0, 9])
+  assert.deepEqual(plain([second.band.number, second.done, second.total]), [2, 0, 8])
   // On the last lesson of a rank, you're still in that rank with one to go.
   const lastOfFirst = done(bands[0].lessonIds.slice(0, -1))
   const nearlyThere = map.climbPosition(lastOfFirst, bands[0].lessonIds.at(-1))
-  assert.deepEqual(plain([nearlyThere.band.number, nearlyThere.done, nearlyThere.total]), [1, 9, 10])
+  assert.deepEqual(plain([nearlyThere.band.number, nearlyThere.done, nearlyThere.total]), [1, 8, 9])
   const top = map.climbPosition(done(bands[6].lessonIds), bands[6].lessonIds[0])
   assert.equal(top.nextRankName, undefined, 'nothing above the top rank')
 })

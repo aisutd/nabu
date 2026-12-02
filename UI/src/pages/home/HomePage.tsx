@@ -1,6 +1,5 @@
 import HomeProgressCard from '../../components/learner/HomeProgressCard'
 import TimeAwayDialog from '../../components/learner/TimeAwayDialog'
-import AslProgressCard from '../../components/learner/AslProgressCard'
 import CourseSwitch from '../../components/learner/CourseSwitch'
 import useCourse from '../../hooks/use_course'
 import useTimeAway from '../../hooks/use_time_away'
@@ -8,7 +7,7 @@ import WeeklyProgress from '../../components/learner/WeeklyProgress'
 import { learningDashboard } from '../../data/learner_dashboard'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import { courseLessonHref } from '../../data/courses'
-import type { SpokenCourse } from '../../data/courses'
+import type { CourseId } from '../../data/courses'
 import { nextRankedLesson } from '../../data/course_ranks'
 import { readLedger } from '../../data/clay'
 import useLessonProgress from '../../hooks/use_lesson_progress'
@@ -17,11 +16,12 @@ import useLessonProgress from '../../hooks/use_lesson_progress'
 const practices = [
   { title: 'ASL', href: '#/asl', symbol: '✋', description: 'Practice fingerspelling with live feedback.', accent: 'bg-success/15', courses: ['asl'] },
   { title: 'Pronunciation', href: '#/pronunciation', symbol: 'Aa', description: 'Listen, repeat, and play back your take.', accent: 'bg-info/15 text-info', courses: ['english', 'spanish', 'french'] },
-  { title: 'Handwriting', href: '#/handwriting', symbol: '✎', description: 'Compare your handwriting with a reference glyph.', accent: 'bg-primary/10 text-primary', courses: ['english'] },
+  { title: 'Handwriting', href: '#/handwriting', symbol: '✎', description: 'Compare your handwriting with a reference glyph.', accent: 'bg-primary/10 text-primary', courses: ['english', 'spanish', 'french'] },
 ]
 
-function SpokenHomeProgress({ course, timeAway }: {
-  course: Exclude<SpokenCourse, 'english'>
+// Spanish, French and ASL: the same climb card as English, without refresh lessons (English only).
+function CourseHomeProgress({ course, timeAway }: {
+  course: Exclude<CourseId, 'english'>
   timeAway: ReturnType<typeof useTimeAway>
 }) {
   const { progress } = useLessonProgress(course)
@@ -37,7 +37,6 @@ export default function HomePage() {
   const { streak } = dashboard
   const timeAway = useTimeAway(progress)
   const course = useCourse()
-  const aslProgress = useLessonProgress('asl').progress
   const { next } = timeAway
   const firstName = !demoSignedOut && name.trim().split(/\s+/)[0]
 
@@ -56,10 +55,9 @@ export default function HomePage() {
       {dailyReminder && !dashboard.activity[dashboard.today] && <p className="rounded-lg border bg-warning/15 p-3 text-sm">Your daily practice is ready. A lesson question or recorded take counts toward today.</p>}
       {course === 'english' && timeAway.screen && <TimeAwayDialog mood={timeAway.screen} daysAway={timeAway.daysAway} refreshCount={timeAway.refreshLessons.length} bucketsUsed={timeAway.bucketsUsed} next={next} onClose={timeAway.closeScreen} />}
       <CourseSwitch />
-      {course === 'asl'
-        ? <AslProgressCard progress={aslProgress} mood={timeAway.mood} />
-        : course === 'english' ? <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />
-        : <SpokenHomeProgress key={course} course={course} timeAway={timeAway} />}
+      {course === 'english'
+        ? <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />
+        : <CourseHomeProgress key={course} course={course} timeAway={timeAway} />}
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading" className="mb-3 text-2xl font-semibold">Practice a skill</h2>
         <div className="grid gap-3 sm:grid-cols-2">

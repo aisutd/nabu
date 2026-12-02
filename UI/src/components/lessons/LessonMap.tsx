@@ -3,11 +3,14 @@ import type { ProgressMap } from '../../data/lesson_progress'
 import { bandCompletedCount, climbLayout, climbSpacing, climbViewportMarker, englishRanksV1, rankPrerequisite, tierAt } from '../../data/lesson_map'
 import type { RankBand } from '../../data/lesson_map'
 import { courseLessonHref } from '../../data/courses'
-import type { SpokenCourse } from '../../data/courses'
+import type { CourseId } from '../../data/courses'
 import { rankedBands } from '../../data/course_ranks'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import LessonTile from './LessonTile'
 import RankBanner from './RankBanner'
+import { levelOfRank, levelsHref } from '../../data/cefr'
+
+const bannerButton = 'inline-flex min-h-11 items-center rounded-lg border bg-card px-3 text-xs font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action'
 
 const kilnCount = englishRanksV1.length
 // The background moves at most 60% of the way to the next tier's colour, so each tier keeps its own look.
@@ -92,13 +95,12 @@ function pinnedHeader() {
   return document.querySelector<HTMLElement>('[data-climb-header]')
 }
 
-type Props = { course: SpokenCourse; unfinished?: RankBand; progress: ProgressMap; recommendedId?: string; rankSound: boolean }
+type Props = { course: CourseId; unfinished?: RankBand; progress: ProgressMap; recommendedId?: string; rankSound: boolean }
 
 export default function LessonMap({ course, unfinished, progress, recommendedId, rankSound }: Props) {
   const systemReducedMotion = useMediaQuery(reducedMotionQuery)
   const reducedMotion = useLearnerPreferences().reducedMotion || systemReducedMotion
   const bands = rankedBands[course]
-  const lessonTotal = bands.reduce((sum, band) => sum + band.total, 0)
   const layout = useMemo(() => climbLayout(bands), [bands])
   const climb = useRef<HTMLDivElement>(null)
   const banner = useRef<HTMLDivElement>(null)
@@ -108,7 +110,6 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
   const [tierIndex, setTierIndex] = useState(0)
   // The current lesson's card starts open, so "what's next" never needs a hover.
   const [openId, setOpenId] = useState<string | null>(recommendedId ?? null)
-  const completedTotal = bands.reduce((sum, band) => sum + bandCompletedCount(band, progress), 0)
   const activeBand = layout.tiers[tierIndex].band
   // Newly passed tiles, lowest first: each one's turn in the rising fill.
   const [fillOrders] = useState(() => {
@@ -140,8 +141,8 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     setTierIndex(index)
   }, [layout.height, layout.tiers, reducedMotion])
 
-  // Measures the pinned header and banner, so the banner pins right under the header, the
-  // rail fits below them, and keyboard focus never lands a tile underneath them.
+  // Measures the pinned header and banner, so the banner pins right under the header and
+  // keyboard focus never lands a tile underneath them.
   const measurePinned = useCallback(() => {
     const area = pageArea(climb.current)
     // Rounded down, so the banner tucks under the header's edge instead of leaving a hairline gap.
@@ -226,23 +227,24 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
   }
 
   const tileByLesson = new Map(layout.tiles.map((tile) => [tile.item.lesson.id, tile]))
+  const nextLesson = recommendedId ? tileByLesson.get(recommendedId)?.item.lesson : undefined
 
   return (
     <div className="relative">
       {/* Pinned under the Lessons header, on the climb's own colour, so tiles slide away beneath it. */}
-      <div ref={banner} className="sticky top-(--climb-header-h) z-30 h-22 bg-(--climb-bg)">
-        <RankBanner band={activeBand} progress={progress} unlockedThrough={unfinished?.number ?? Infinity} />
-        <button type="button" onClick={jumpToTop} aria-controls="lesson-map"
-          className="absolute top-5 right-5 z-40 min-h-11 rounded-lg border bg-card px-3 text-xs font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
-          Top of map
-        </button>
-      </div>
-      {/* The rail rides down the left edge of the climb, pinned below the banner. A card-coloured
-          trough keeps the green fill visible on the darkest tiers. */}
-      <div className="pointer-events-none absolute top-22 bottom-0 left-0 z-20 w-2">
-        <div role="progressbar" aria-label="Lessons complete" aria-valuemin={0} aria-valuemax={lessonTotal} aria-valuenow={completedTotal} aria-valuetext={`${completedTotal} of ${lessonTotal} lessons complete`}
-          className="sticky top-[calc(var(--climb-header-h)+6.5rem)] h-[calc(100dvh-var(--climb-header-h)-8rem)] overflow-hidden rounded-full border border-kiln-6 bg-card">
-          <div className="absolute inset-x-0 bottom-0 bg-rail" style={{ height: `${(completedTotal / lessonTotal) * 100}%` }} />
+      <div ref={banner} className="sticky top-(--climb-header-h) z-30 h-30 bg-(--climb-bg)">
+        <RankBanner band={activeBand} progress={progress} unlockedThrough={unfinished?.number ?? Infinity} levelName={(rank) => levelOfRank(course, rank)?.name} />
+        {/* Next up sits on the banner card's third line. It's a real link, so it lives outside
+            the banner card, which is decorative and slides away when the rank changes. */}
+        {nextLesson ? (
+          <a href={courseLessonHref(course, nextLesson.id)} className="absolute top-[4.25rem] right-36 left-8 z-40 flex min-h-11 min-w-0 items-center gap-1 text-sm font-bold hover:underline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+            <span className="shrink-0 text-muted-foreground">Next up:</span>
+            <span className="truncate">{nextLesson.title}</span>
+          </a>
+        ) : <p className="absolute top-[4.25rem] right-36 left-8 z-40 flex min-h-11 items-center text-sm font-bold">Every lesson complete</p>}
+        <div className="absolute top-4 right-5 z-40 flex flex-col items-end gap-1">
+          <a href={levelsHref(course)} className={bannerButton}>CEFR levels</a>
+          <button type="button" onClick={jumpToTop} aria-controls="lesson-map" className={bannerButton}>Top of map</button>
         </div>
       </div>
       <div id="lesson-map" role="region" aria-label="Lesson map">

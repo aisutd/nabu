@@ -6,8 +6,10 @@ import { reportAslAvailability } from '../../hooks/use_asl_availability'
 import useAslCamera from '../../hooks/use_asl_camera'
 import type { AslCamera } from '../../hooks/use_asl_camera'
 import type { CameraView } from '../../data/browser_camera'
+import { isHandshapeLetter } from '../../data/lessons'
 import type { Question } from '../../data/lessons'
 import BrowserCameraPreview from './BrowserCameraPreview'
+import HandshapePicture from './HandshapePicture'
 
 const card = 'rounded-xl border bg-card p-5 shadow-card sm:p-6'
 const button = 'min-h-11 rounded-lg bg-primary px-4 py-2 font-bold text-primary-foreground disabled:opacity-40'
@@ -26,11 +28,21 @@ export function SigningPractice({ question, onCheck }: {
   return <HostSigningPractice question={question} onCheck={onCheck} />
 }
 
+// The written cue, with the handshape drawing beside it when there is one.
+function SigningCue({ question }: { question: SigningQuestion }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-4">
+      {isHandshapeLetter(question.letter) && <HandshapePicture letter={question.letter} />}
+      <p className="min-w-0 flex-1 basis-48 text-muted-foreground">{question.cue}</p>
+    </div>
+  )
+}
+
 function SigningCard({ question, children, footer }: { question: SigningQuestion; children: ReactNode; footer?: ReactNode }) {
   return (
     <section className={card}>
       <h2 className="text-2xl">{question.prompt}</h2>
-      <p className="mt-2 text-muted-foreground">{question.cue}</p>
+      <SigningCue question={question} />
       <div className="mt-4">{children}</div>
       {footer}
     </section>
@@ -133,7 +145,7 @@ function HostSigningPractice({ question, onCheck }: {
   return (
     <section className={card}>
       <h2 className="text-2xl">{question.prompt}</h2>
-      <p className="mt-2 text-muted-foreground">{question.cue}</p>
+      <SigningCue question={question} />
       <div className="mt-4 grid aspect-video max-h-80 place-items-center overflow-hidden rounded-lg bg-secondary">
         {state && !offline && !state.error
           ? <img src={apiUrl('/asl-api/stream')} alt="Live ASL camera preview" className="size-full min-h-0 object-contain" />

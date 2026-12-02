@@ -18,7 +18,9 @@ const courses = load('courses.ts', { './lessons': data })
 const catalog = load('asl_catalog.ts', { './courses': courses })
 const signing = load('sentence_signing.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
-const aslLessons = courses.courseLessons('asl')
+// The camera lessons the catalog code can place as warm-ups (the app now passes none, but the
+// placing rules are still tested with the original set).
+const aslLessons = [...data.fingerspellingLessons, courses.happyBirthdayLesson, courses.watchRequestsLesson]
 
 const question = (id, exerciseId, prompt, kind = 'fingerspelling', supports = true) => ({ id, exercise_id: exerciseId, prompt, kind, model_supports_targets: supports })
 // Shaped like the real catalog: Greetings, Names, Requests, Celebrations, Mixed review.

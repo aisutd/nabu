@@ -1,5 +1,5 @@
-import { lessons } from './lessons'
-import type { Lesson } from './lessons'
+import { fingerspellingLessons, handshapes, lessons } from './lessons'
+import type { HandshapeLetter, Lesson, Question } from './lessons'
 
 // A course is a list of lessons with its own saved progress. English keeps its original
 // storage key, so nobody's existing progress moves.
@@ -16,9 +16,9 @@ export const courseProgressKeys: Record<CourseId, string> = {
   french: 'nabu.french-lessons.v1',
 }
 
-// The ASL course reuses the English curriculum's fingerspelling lessons (same content,
-// separate progress). Clay is keyed by lesson ID, so a shared lesson pays once.
-export const fingerspellingLessonIds = ['sign-it', 'fingerspell-maya', 'fingerspell-cup', 'fingerspell-day', 'fingerspell-map', 'fingerspell-tea']
+// The camera-checked fingerspelling lessons, which used to sit in the English units too. Clay
+// is keyed by lesson ID, so one someone already finished in English doesn't pay again.
+export const fingerspellingLessonIds = fingerspellingLessons.map(({ id }) => id)
 
 export const happyBirthdayLesson: Lesson = {
   id: 'asl-happy-birthday',
@@ -84,11 +84,119 @@ export const watchRequestsLesson: Lesson = {
   questions: watchRequestsQuestions,
 }
 
-const aslLessons: Lesson[] = [
-  ...fingerspellingLessonIds.flatMap((id) => lessons.find((lesson) => lesson.id === id) ?? []),
-  happyBirthdayLesson,
-  watchRequestsLesson,
+// ---- The ASL climb: reading handshapes (multiple choice), then making them (the camera) ----
+
+// Multiple choice uses the written handshape descriptions the fingerspelling lessons already
+// show, so it needs no camera and no videos. Options are placed by hand (`answerAt`) so the
+// answer isn't always in the same spot.
+function withAnswerAt<T>(answer: T, others: [T, T], answerAt: 0 | 1 | 2): T[] {
+  const options = [...others]
+  options.splice(answerAt, 0, answer)
+  return options
+}
+
+function letterOfShape(id: string, letter: HandshapeLetter, others: [HandshapeLetter, HandshapeLetter], answerAt: 0 | 1 | 2): Question {
+  return {
+    id, kind: 'choice', prompt: 'Which letter is this handshape?', context: handshapes[letter], handshapes: [letter],
+    options: withAnswerAt(letter, others, answerAt).map((option) => ({ id: option, text: option })), answer: letter,
+    explanation: `That handshape is the letter ${letter}.`,
+  }
+}
+
+function shapeOfLetter(id: string, letter: HandshapeLetter, others: [HandshapeLetter, HandshapeLetter], answerAt: 0 | 1 | 2): Question {
+  return {
+    id, kind: 'choice', prompt: `How do you make the letter ${letter}?`,
+    options: withAnswerAt(letter, others, answerAt).map((option) => ({ id: option, text: handshapes[option], handshape: option })), answer: letter,
+    explanation: `${letter}: ${handshapes[letter]}`,
+  }
+}
+
+function wordOfShapes(id: string, letters: HandshapeLetter[], others: [string, string], answerAt: 0 | 1 | 2): Question {
+  const word = letters.join('')
+  return {
+    id, kind: 'choice', prompt: 'Someone fingerspells these handshapes in order. Which word is it?',
+    context: letters.map((letter, index) => `${index + 1}. ${handshapes[letter]}`).join(' '), handshapes: letters,
+    options: withAnswerAt(word, others, answerAt).map((option) => ({ id: option, text: option })), answer: word,
+    explanation: `The handshapes spell ${letters.join('-')}: ${word}.`,
+  }
+}
+
+function readingLesson(id: string, title: string, description: string, questions: Question[]): Lesson {
+  return { id, title, description, category: 'Handshapes · Multiple choice', symbol: 'Aa', duration: '2 min', status: 'ready', questions }
+}
+
+function fingerspelling(id: string): Lesson {
+  const lesson = fingerspellingLessons.find((item) => item.id === id)
+  if (!lesson) throw new Error(`Missing fingerspelling lesson ${id}`)
+  return lesson
+}
+
+// One unit per rank, like Spanish and French. In each, the camera lesson comes last: it's the
+// harder one, and finishing a rank's last lesson counts the lessons below it as passed.
+export const aslUnits = [
+  { title: 'First letters', goal: 'Read and make the letters in BAD.', lessons: [
+    readingLesson('asl-read-bad', 'Read B, A and D', 'Match written handshapes with their letters.', [
+      letterOfShape('shape-b', 'B', ['D', 'U'], 1),
+      letterOfShape('shape-a', 'A', ['T', 'E'], 0),
+      shapeOfLetter('make-d', 'D', ['B', 'Y'], 2),
+    ]),
+    fingerspelling('sign-it'),
+  ] },
+  { title: 'Spell a name', goal: 'Read and spell the name Maya.', lessons: [
+    readingLesson('asl-read-maya', 'Read M and Y', 'Tell similar fists apart and read a name.', [
+      letterOfShape('shape-m', 'M', ['N', 'T'], 2),
+      letterOfShape('shape-y', 'Y', ['U', 'B'], 0),
+      wordOfShapes('word-maya', ['M', 'A', 'Y', 'A'], ['MAP', 'DAY'], 1),
+    ]),
+    fingerspelling('fingerspell-maya'),
+  ] },
+  { title: 'Ask for something', goal: 'Spell an object you might ask for.', lessons: [
+    readingLesson('asl-read-cup', 'Read C, U and P', 'Read the letters in CUP.', [
+      letterOfShape('shape-c', 'C', ['D', 'E'], 1),
+      letterOfShape('shape-u', 'U', ['B', 'Y'], 2),
+      shapeOfLetter('make-p', 'P', ['U', 'D'], 0),
+    ]),
+    watchRequestsLesson,
+    fingerspelling('fingerspell-cup'),
+  ] },
+  { title: 'Your day', goal: 'Read and spell DAY.', lessons: [
+    readingLesson('asl-read-day', 'Read a word: DAY', 'Read a fingerspelled word from its handshapes.', [
+      shapeOfLetter('make-y', 'Y', ['U', 'C'], 1),
+      wordOfShapes('word-day', ['D', 'A', 'Y'], ['BAD', 'MAP'], 2),
+    ]),
+    fingerspelling('fingerspell-day'),
+  ] },
+  { title: 'Find your way', goal: 'Read and spell MAP.', lessons: [
+    readingLesson('asl-read-map', 'Read a word: MAP', 'Read a word, then tell M apart from N.', [
+      wordOfShapes('word-map', ['M', 'A', 'P'], ['CUP', 'MAYA'], 0),
+      shapeOfLetter('make-m', 'M', ['N', 'T'], 1),
+      letterOfShape('shape-n', 'N', ['M', 'A'], 2),
+    ]),
+    fingerspelling('fingerspell-map'),
+  ] },
+  { title: 'At the café', goal: 'Read and spell TEA.', lessons: [
+    readingLesson('asl-read-tea', 'Read T and E', 'Read the last two new letters, then a word.', [
+      letterOfShape('shape-t', 'T', ['A', 'M'], 1),
+      letterOfShape('shape-e', 'E', ['C', 'A'], 0),
+      wordOfShapes('word-tea', ['T', 'E', 'A'], ['DAY', 'CUP'], 2),
+    ]),
+    fingerspelling('fingerspell-tea'),
+  ] },
+  { title: 'Celebrate', goal: 'Review every letter, then sign a whole phrase.', lessons: [
+    readingLesson('asl-read-review', 'Review every letter', 'Mixed handshape questions from the whole climb.', [
+      letterOfShape('review-e', 'E', ['A', 'T'], 2),
+      shapeOfLetter('review-p', 'P', ['D', 'U'], 1),
+      wordOfShapes('review-bad', ['B', 'A', 'D'], ['DAY', 'TEA'], 0),
+      letterOfShape('review-n', 'N', ['M', 'T'], 1),
+    ]),
+    happyBirthdayLesson,
+  ] },
 ]
+
+const aslLessons: Lesson[] = aslUnits.flatMap((unit) => unit.lessons)
+
+// The words the ASL climb spells and signs, for the "Your words" row.
+export const aslWords = ['BAD', 'MAYA', 'CUP', 'DAY', 'MAP', 'TEA', 'Happy birthday']
 
 function greetingsLesson(course: 'spanish' | 'french', language: 'es' | 'fr', phrases: readonly [string, string, string]): Lesson {
   const greetings = [
@@ -153,6 +261,44 @@ const spokenTopics = [
   ] },
 ] as const
 
+// The speech checker takes any phrase with a language, so these need no server exercise.
+function sayPhrasesLesson(course: 'spanish' | 'french', language: 'es' | 'fr', prefix: string, topicTitle: string, entries: { meaning: string; phrase: string }[]): Lesson {
+  return {
+    id: `${prefix}-say`, title: `${topicTitle} · Say it`, category: 'Pronunciation', symbol: '“”', duration: '3 min', status: 'ready',
+    description: `Say each phrase from this unit aloud in ${courseNames[course]}.`,
+    questions: entries.map(({ meaning, phrase }, index) => ({
+      id: `say-${index}`, kind: 'speaking', prompt: `Say “${meaning}” in ${courseNames[course]}.`, word: phrase, language, showReference: false,
+    })),
+  }
+}
+
+// How many letters each handwriting lesson asks for.
+const lettersPerWritingLesson = 3
+
+// Letters to write from a unit's phrases: accented letters first (é, ñ, ç are what's new to an
+// English writer), then other lowercase letters, each once, in the order they appear.
+function lettersToWrite(phrases: string[]): { letter: string; word: string }[] {
+  const found: { letter: string; word: string }[] = []
+  for (const word of phrases.flatMap((phrase) => phrase.split(/\s+/))) {
+    for (const letter of word.normalize('NFC')) {
+      if (/\p{Ll}/u.test(letter) && !found.some((item) => item.letter === letter)) found.push({ letter, word: word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '') })
+    }
+  }
+  const accented = found.filter(({ letter }) => !/[a-z]/.test(letter))
+  const plain = found.filter(({ letter }) => /[a-z]/.test(letter))
+  return [...accented, ...plain].slice(0, lettersPerWritingLesson)
+}
+
+function writeLettersLesson(course: 'spanish' | 'french', prefix: string, topicTitle: string, phrases: string[]): Lesson {
+  return {
+    id: `${prefix}-write`, title: `${topicTitle} · Write it`, category: 'Handwriting', symbol: '✎', duration: '3 min', status: 'ready',
+    description: `Write letters from this unit’s ${courseNames[course]} phrases and compare each with its reference.`,
+    questions: lettersToWrite(phrases).map(({ letter, word }) => ({
+      id: `write-${letter}`, kind: 'handwriting', letter, prompt: `Write lowercase “${letter}” as it appears in “${word}”.`,
+    })),
+  }
+}
+
 function spokenUnits(course: 'spanish' | 'french', language: 'es' | 'fr') {
   const column = course === 'spanish' ? 1 : 2
   return spokenTopics.map((topic) => {
@@ -188,7 +334,10 @@ function spokenUnits(course: 'spanish' | 'french', language: 'es' | 'fr') {
       const [hello, thanks, goodbye] = topic.entries
       const phrases = [hello[column], thanks[column], goodbye[column]] as const
       unitLessons.push(greetingsLesson(course, language, phrases))
+    } else {
+      unitLessons.push(sayPhrasesLesson(course, language, prefix, topic.title, entries))
     }
+    unitLessons.push(writeLettersLesson(course, prefix, topic.title, entries.map(({ phrase }) => phrase)))
     unitLessons.push({
       id: `${prefix}-check`, title: `${topic.title} · Checkpoint`, category: 'Review', symbol: '✓', duration: '2 min', status: 'ready',
       description: 'Review the phrases from this unit and complete the rank.',
@@ -238,19 +387,6 @@ export function aslActivityOf(lesson: Lesson): AslActivity {
   return signVideosOf(lesson).length > 0 ? 'watching' : 'fingerspelling'
 }
 
-type RunState = { completed: boolean } | undefined
-
-// ASL's next lesson: one already started comes first, then the first not started. An
-// activity known to be unavailable right now is passed over when another unfinished one
-// exists; if none does, the first unfinished one is still offered so nothing disappears.
-export function nextAslLesson(progress: Record<string, RunState>, isUnavailable: (lesson: Lesson) => boolean): Lesson | undefined {
-  const ready = aslLessons.filter((lesson) => lesson.status === 'ready')
-  const started = ready.filter((lesson) => progress[lesson.id] && !progress[lesson.id]?.completed)
-  const notStarted = ready.filter((lesson) => !progress[lesson.id])
-  const unfinished = [...started, ...notStarted]
-  return unfinished.find((lesson) => !isUnavailable(lesson)) ?? unfinished[0]
-}
-
 // What this visit has learned about the ASL camera activities. A reply from the ASL
 // service proves only that the server is up; "works" needs real evidence: a recognized
 // letter for fingerspelling, a started draft for sentence practice.
@@ -282,11 +418,6 @@ export function activityStatus(activity: AslActivity, known: AslAvailability): A
   if (known.sentence === 'unavailable') return { usable: 'no', label: 'Not available right now' }
   if (known.sentence === 'works') return { usable: 'yes', label: 'Available' }
   return { usable: 'unknown', label: 'Checks when you start' }
-}
-
-// Continue for ASL: an activity known to be unavailable is passed over when another exists.
-export function nextAvailableAslLesson(progress: Record<string, RunState>, known: AslAvailability): Lesson | undefined {
-  return nextAslLesson(progress, (lesson) => lessonStatus(lesson, known).usable === 'no')
 }
 
 // A lesson still waiting for content can't be started, whatever the service says.

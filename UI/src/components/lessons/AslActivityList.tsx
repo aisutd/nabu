@@ -1,24 +1,22 @@
 import { useEffect, useState } from 'react'
-import type { ProgressMap } from '../../data/lesson_progress'
-import { aslActivityOf, courseLessons } from '../../data/courses'
+import { aslActivityOf } from '../../data/courses'
 import type { ActivityStatus } from '../../data/courses'
 import {
   buildAslCourse, courseCounts, isRequestsUnit, itemDone, itemHref, itemStarted, itemStatus,
-  itemTitle, nextAslItem, readPracticeProgress, unitOfItem, unitSteps,
+  itemTitle, nextAslItem, readPracticeProgress, unitSteps,
 } from '../../data/asl_catalog'
 import type { AslItem, AslUnit, ItemChecks } from '../../data/asl_catalog'
 import { tileStatus } from '../../data/lesson_map'
 import useAslAvailability, { checkAslService } from '../../hooks/use_asl_availability'
 import useAslCatalog, { loadAslCatalog } from '../../hooks/use_asl_catalog'
 import type { CatalogStatus } from '../../hooks/use_asl_catalog'
-import CourseSwitch from '../learner/CourseSwitch'
 
 const actionLink = 'inline-flex min-h-11 shrink-0 items-center rounded-lg px-4 py-2 font-extrabold'
 
-// Why the full course isn't shown, in plain words; the built-in lessons are shown instead.
+// Why the service's practice isn't listed, in plain words.
 const fallbackReason: Record<Exclude<CatalogStatus, 'ready' | 'loading'>, string> = {
-  offline: 'The ASL service isn’t running, so camera activities can’t start and the full ASL course couldn’t load.',
-  'no-catalog': 'The ASL service is running but didn’t send its unit list, so only the built-in lessons are here.',
+  offline: 'The ASL service isn’t running, so its word and sign practice couldn’t load.',
+  'no-catalog': 'The ASL service is running but didn’t send its practice list.',
 }
 
 export function AvailabilityBadge({ status }: { status: ActivityStatus }) {
@@ -122,16 +120,17 @@ function UnitCard({ unit, number, checks, nextKey }: { unit: AslUnit; number: nu
   )
 }
 
-export default function AslActivityList({ progress }: { progress: ProgressMap }) {
+// Practice from the ASL service's own exercise catalog (whole words and signs), shown under the
+// ASL climb. The climb holds the fixed lessons, so they aren't repeated here.
+export default function AslServicePractice() {
   const known = useAslAvailability()
   const catalog = useAslCatalog()
   const [practice] = useState(readPracticeProgress)
-  const units = buildAslCourse(catalog.status === 'ready' ? catalog.units : null, courseLessons('asl'))
-  const checks: ItemChecks = { lessonRuns: progress, practice, known }
+  const units = buildAslCourse(catalog.status === 'ready' ? catalog.units : null, [])
+  const checks: ItemChecks = { lessonRuns: {}, practice, known }
   const next = nextAslItem(units, checks)
-  const nextUnit = next ? unitOfItem(units, next.key) : undefined
   const { done, total } = courseCounts(units, checks)
-  // One notice, never two that disagree: a stopped service also explains a missing course.
+  // One notice, never two that disagree: a stopped service also explains a missing list.
   const serviceDown = known.service === 'down'
   const fallback = catalog.status === 'ready' || catalog.status === 'loading' ? null : serviceDown ? 'offline' : catalog.status
 
@@ -144,42 +143,27 @@ export default function AslActivityList({ progress }: { progress: ProgressMap })
   }
 
   return (
-    <div className="space-y-6 pb-6">
-      <header className="space-y-4">
-        <CourseSwitch shown="asl" opensList />
-        <div>
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">ASL lessons</h1>
-          <p className="mt-2 text-muted-foreground">Letters first, then whole words, then signs, checked by the camera. {catalog.status === 'loading' ? '' : `${done} of ${total} done.`}</p>
-        </div>
+    <section aria-labelledby="asl-service-practice" className="space-y-4">
+      {/* On a card, because the page behind it takes the climb's kiln colours. */}
+      <header className="rounded-xl border bg-card p-4 shadow-card sm:p-5">
+        <h2 id="asl-service-practice" className="text-2xl font-semibold">More practice from the ASL service</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Whole words and signs, checked by the camera. {catalog.status === 'ready' && total ? `${done} of ${total} done.` : ''}</p>
       </header>
       {serviceDown && catalog.status === 'ready' && (
         <p role="status" className="rounded-lg border border-warning bg-warning/15 p-4 text-sm font-semibold">The ASL service isn’t running, so camera activities can’t start right now. Your progress is safe.</p>
       )}
-
       {catalog.status === 'loading' ? (
         <p role="status" className="rounded-xl border bg-card p-5 font-semibold shadow-card">Loading the ASL units…</p>
+      ) : fallback ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning bg-card p-4 text-sm font-semibold">
+          <p className="min-w-0 flex-1 basis-60">{fallbackReason[fallback]} The lessons on the climb above still work, and all your progress is kept.</p>
+          <button type="button" onClick={tryAgain} className="min-h-11 rounded-lg border bg-card px-4 py-2 font-bold hover:bg-secondary">Try again</button>
+        </div>
       ) : (
-        <>
-          {fallback && (
-            <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning bg-warning/15 p-4 text-sm font-semibold">
-              <p className="min-w-0 flex-1 basis-60">{fallbackReason[fallback]} The built-in lessons are below, and all your progress is kept.</p>
-              <button type="button" onClick={tryAgain} className="min-h-11 rounded-lg border bg-card px-4 py-2 font-bold hover:bg-secondary">Try again</button>
-            </div>
-          )}
-          {next && (
-            <section aria-label="Your next ASL activity" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-card">
-              <p className="min-w-0 flex-1 basis-60">
-                <span className="block text-xs font-extrabold tracking-wider text-muted-foreground uppercase">{itemStarted(next, checks) ? 'Continue' : 'Next up'}{nextUnit ? ` · ${nextUnit.title}` : ''}</span>
-                <span className="block font-heading text-xl leading-tight font-semibold">{itemTitle(next)}</span>
-              </p>
-              <a href={itemHref(next)} className={`${actionLink} bg-action text-action-foreground`}>{itemStarted(next, checks) ? 'Resume' : 'Start'}<span className="sr-only">: {itemTitle(next)}</span></a>
-            </section>
-          )}
-          <ol className="grid gap-4">
-            {units.map((unit, index) => <UnitCard key={unit.key} unit={unit} number={index + 1} checks={checks} nextKey={next?.key} />)}
-          </ol>
-        </>
+        <ol className="grid gap-4">
+          {units.map((unit, index) => <UnitCard key={unit.key} unit={unit} number={index + 1} checks={checks} nextKey={next?.key} />)}
+        </ol>
       )}
-    </div>
+    </section>
   )
 }

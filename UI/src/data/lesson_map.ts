@@ -4,16 +4,18 @@ import type { LessonProgress } from './lesson_progress'
 
 // Ranks are a fixed, hand-made list keyed by lesson ID. Recomputing them from the
 // lesson count would move learners between ranks whenever content changes.
-export const rankMapVersion = 'english-v1'
+// v2: the fingerspelling lessons moved to the ASL course, and "Write letters in tea" moved up
+// to the top rank so each rank still has fewer lessons than the one below it.
+export const rankMapVersion = 'english-v2'
 
 export const englishRanksV1 = [
-  { name: 'Clay Gatherer', lessonIds: ['meet-the-words', 'find-the-meaning', 'build-a-sentence', 'say-it-aloud', 'write-it-down', 'sign-it', 'foundations-check', 'greet-someone', 'say-your-name', 'ask-someones-name'] },
-  { name: 'Tablet-House Student', lessonIds: ['say-an-introduction', 'write-a-name', 'fingerspell-maya', 'first-introduction', 'introduce-yourself-at-a-club', 'identify-objects', 'ask-politely', 'choose-which-one', 'say-a-request'] },
-  { name: 'Junior Scribe', lessonIds: ['write-object-letters', 'fingerspell-cup', 'borrow-a-pen', 'read-the-clock', 'describe-a-routine', 'order-your-day', 'say-your-routine'] },
-  { name: 'Scribe', lessonIds: ['write-day-letters', 'fingerspell-day', 'share-a-morning-schedule', 'read-street-directions', 'ask-for-directions', 'follow-two-steps'] },
-  { name: 'Master Scribe', lessonIds: ['say-directions', 'write-map-letters', 'fingerspell-map', 'find-the-bus-stop', 'read-a-menu'] },
-  { name: 'Royal Scribe', lessonIds: ['build-an-order', 'answer-the-server', 'say-a-cafe-order', 'write-tea-letters'] },
-  { name: 'Keeper of the Tablet', lessonIds: ['fingerspell-tea', 'order-at-a-cafe'] },
+  { name: 'Clay Gatherer', lessonIds: ['meet-the-words', 'find-the-meaning', 'build-a-sentence', 'say-it-aloud', 'write-it-down', 'foundations-check', 'greet-someone', 'say-your-name', 'ask-someones-name'] },
+  { name: 'Tablet-House Student', lessonIds: ['say-an-introduction', 'write-a-name', 'first-introduction', 'introduce-yourself-at-a-club', 'identify-objects', 'ask-politely', 'choose-which-one', 'say-a-request'] },
+  { name: 'Junior Scribe', lessonIds: ['write-object-letters', 'borrow-a-pen', 'read-the-clock', 'describe-a-routine', 'order-your-day', 'say-your-routine'] },
+  { name: 'Scribe', lessonIds: ['write-day-letters', 'share-a-morning-schedule', 'read-street-directions', 'ask-for-directions', 'follow-two-steps'] },
+  { name: 'Master Scribe', lessonIds: ['say-directions', 'write-map-letters', 'find-the-bus-stop', 'read-a-menu'] },
+  { name: 'Royal Scribe', lessonIds: ['build-an-order', 'answer-the-server', 'say-a-cafe-order'] },
+  { name: 'Keeper of the Tablet', lessonIds: ['write-tea-letters', 'order-at-a-cafe'] },
 ]
 
 // Lessons added after this map was made land here until someone places them on purpose.
@@ -138,7 +140,8 @@ export function tileStatus(lesson: Lesson, progress?: LessonProgress): TileStatu
   if (lesson.status === 'coming-soon') return { kind: 'preview', label: 'Coming soon · Preview', fill: 0 }
   if (progress?.passed) return { kind: 'completed', label: 'Passed · Review', fill: 1 }
   if (progress?.completed) return { kind: 'completed', label: 'Completed · Review', fill: 1 }
-  const total = lesson.questions.length
+  // Questions coming back after a miss make the run longer.
+  const total = lesson.questions.length + (progress?.retry?.length ?? 0)
   if (progress && progress.cursor > 0 && total > 0) {
     return { kind: 'resume', label: `Resume · ${progress.cursor} of ${total}`, fill: progress.cursor / total }
   }
