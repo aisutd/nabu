@@ -245,6 +245,10 @@ For a native run, set `NABU_ASL_CAMERA=browser` to use the same path.
 The native default `host` preserves the local webcam demo and its MJPEG stream.
 The static classifier and MediaPipe hand model are shipped in `asl/`.
 Dynamic verification requires an additional compatible `asl_sign_model.p`.
+For a pilot release, set the model bundle's optional `exercise_labels` list to
+the words approved on a fresh session. The exercise catalog and draft creation
+use this list. An empty list disables all dynamic exercises. Bundles that omit
+the field retain their existing vocabulary coverage.
 
 `GET /asl-api/camera` reports the configured source. In browser mode send a
 fresh random UUIDv4 in the `X-ASL-Camera` header to `POST /asl-api/camera/open`,

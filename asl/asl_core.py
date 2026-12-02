@@ -724,6 +724,14 @@ def sign_segmenter(recipe):
     return PairMotionSegmenter() if recipe == PAIR_RECIPE_VERSION else MotionSegmenter()
 
 
+def check_exercise_labels(enabled, model_labels):
+    if not isinstance(enabled, list) or any(
+        not isinstance(label, str) or label == NO_SIGN or label not in model_labels
+        for label in enabled
+    ):
+        raise ValueError("Exercise labels must be supported words in the sign model.")
+
+
 def check_sign_bundle(bundle):
     """Raise an error if a saved sign model doesn't match the current sequence recipe."""
     if not isinstance(bundle, dict) or bundle.get("recipe_version") not in (
@@ -748,6 +756,7 @@ def check_sign_bundle(bundle):
         or not callable(getattr(model, "predict_proba", None))
     ):
         raise ValueError("Sign model labels must match its classes and include no_sign.")
+    check_exercise_labels(bundle.get("exercise_labels", []), labels)
     if getattr(model, "n_features_in_", width) != width:
         raise ValueError("Sign model input width does not match the sequence recipe.")
     if paired:

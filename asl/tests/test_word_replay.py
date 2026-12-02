@@ -12,6 +12,7 @@ from asl_core import (
     LAGGED_PAIR_RECIPE_VERSION,
     BridgedPairSegmenter,
     LaggedPairSegmenter,
+    check_sign_bundle,
     sign_segmenter,
 )
 from sign_recordings import empty_recording
@@ -106,3 +107,11 @@ def test_bridged_motion_still_cancels_a_long_tracking_loss():
 def test_bridged_segmenter_is_chosen_for_recipe_6_only():
     assert isinstance(sign_segmenter(BRIDGED_PAIR_RECIPE_VERSION), BridgedPairSegmenter)
     assert not isinstance(sign_segmenter(LAGGED_PAIR_RECIPE_VERSION), BridgedPairSegmenter)
+
+
+@pytest.mark.parametrize("enabled", [None, "hello", ["no_sign"], ["unknown"]])
+def test_pilot_exercises_can_only_enable_supported_words(enabled):
+    bundle = word_bundle()
+    check_sign_bundle(dict(bundle, exercise_labels=[]))
+    with pytest.raises(ValueError, match="Exercise labels"):
+        check_sign_bundle(dict(bundle, exercise_labels=enabled))
