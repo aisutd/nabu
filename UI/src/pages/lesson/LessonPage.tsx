@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { readLedger } from '../../data/clay'
 import { firstUnfinishedRank, rankPrerequisite } from '../../data/lesson_map'
-import { courseLessons, parseLessonRoute } from '../../data/courses'
+import { courseLessonHref, courseLessons, parseLessonRoute } from '../../data/courses'
 import type { CourseId } from '../../data/courses'
 import useCourse from '../../hooks/use_course'
 import useLessonProgress from '../../hooks/use_lesson_progress'
@@ -10,6 +10,7 @@ import LessonRunner from '../../components/lessons/LessonRunner'
 import LessonPreview from '../../components/lessons/LessonPreview'
 import AslActivityList from '../../components/lessons/AslActivityList'
 import AslPractice from '../../components/lessons/AslPractice'
+import { courseClaims, rankedBands } from '../../data/course_ranks'
 import { parsePracticeId } from '../../data/asl_catalog'
 
 function subscribe(onChange: () => void) {
@@ -31,17 +32,17 @@ export default function LessonPage() {
 function CourseLessons({ course, id }: { course: CourseId; id: string }) {
   const store = useLessonProgress(course)
   const lesson = courseLessons(course).find((item) => item.id === id)
-  const backHref = course === 'asl' ? '#/lesson/asl' : '#/lesson'
-  // Rank locks are English's climb only. ASL has no rank rules yet.
-  const unfinished = course === 'english' ? firstUnfinishedRank(store.progress, readLedger().claimed) : undefined
-  const prerequisite = rankPrerequisite(id, unfinished)
+  const backHref = courseLessonHref(course, '')
+  const bands = course === 'asl' ? undefined : rankedBands[course]
+  const unfinished = bands ? firstUnfinishedRank(store.progress, courseClaims(course, readLedger().claimed), bands) : undefined
+  const prerequisite = rankPrerequisite(id, unfinished, bands)
   // Catalog practice lives at "#/lesson/asl/practice/<question id>"; the fixed lessons keep their addresses.
   const practiceId = course === 'asl' ? parsePracticeId(id) : null
 
   if (practiceId) return <AslPractice key={practiceId} questionId={practiceId} lessonRuns={store.progress} />
   return <>
     {store.storageError && <p role="status" className="mb-5 rounded-lg bg-warning/20 p-4 text-sm">Browser storage is unavailable. You can keep learning, but this session’s progress may not survive a reload.</p>}
-    {!id ? (course === 'asl' ? <AslActivityList progress={store.progress} /> : <LessonHub progress={store.progress} />) : !lesson ? (
+    {!id ? (course === 'asl' ? <AslActivityList progress={store.progress} /> : <LessonHub course={course} progress={store.progress} />) : !lesson ? (
       <section><h1 className="text-3xl">Lesson not found</h1><a href={backHref} className="mt-5 inline-block py-3 font-bold text-primary">Back to lessons</a></section>
     ) : prerequisite ? (
       <section className="rounded-xl border bg-card p-6 shadow-card">

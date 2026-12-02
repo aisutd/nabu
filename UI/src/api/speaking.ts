@@ -1,6 +1,16 @@
 import { request } from './pronounciation'
 import type { Comparison, LearnerFeedback } from './pronounciation'
 
+export type PracticeLanguage = {
+  code: string
+  name: string
+  transcription: { supported: boolean }
+}
+
+export function listSpeakingLanguages(signal: AbortSignal) {
+  return request<{ languages: PracticeLanguage[] }>('/languages', { method: 'GET', signal })
+}
+
 export type CaptureMode = 'audio' | 'video'
 export type SpeakingResult = {
   recording_id: string
@@ -19,6 +29,7 @@ export type SpeakingResult = {
 export type SpeakingExercise = {
   id: string
   expected_text: string
+  language?: string
   capture: CaptureMode
   reference_word: string | null
 }
@@ -30,7 +41,7 @@ export function getSpeakingExercise(id: string, signal: AbortSignal) {
 export async function submitSpeakingAttempt(
   file: File,
   capture: CaptureMode,
-  config: { exerciseId?: string; expectedText?: string },
+  config: { exerciseId?: string; expectedText?: string; language?: string },
   signal: AbortSignal,
 ) {
   const form = new FormData()
@@ -40,6 +51,11 @@ export async function submitSpeakingAttempt(
   return request<SpeakingResult>('/speaking/review', {
     method: 'POST', signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ recording_id: uploaded.id, exercise_id: config.exerciseId, expected_text: config.expectedText }),
+    body: JSON.stringify({
+      recording_id: uploaded.id,
+      exercise_id: config.exerciseId,
+      expected_text: config.expectedText,
+      language: config.language,
+    }),
   })
 }

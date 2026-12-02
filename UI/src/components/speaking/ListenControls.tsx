@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export default function ListenControls({ word }: { word: string }) {
+export default function ListenControls({ word, language = 'en-US' }: { word: string; language?: string }) {
   const [slow, setSlow] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState('')
@@ -20,10 +20,15 @@ export default function ListenControls({ word }: { word: string }) {
     }
     const synth = window.speechSynthesis
     const utterance = new SpeechSynthesisUtterance(word)
-    utterance.lang = 'en-US'
+    utterance.lang = language
     utterance.rate = slow ? 0.65 : 1
-    const voices = synth.getVoices().filter((voice) => voice.lang.toLowerCase() === 'en-us')
-    utterance.voice = voices.find((voice) => voice.localService) ?? voices[0] ?? null
+    const voices = synth.getVoices()
+    const preferredLanguage = language.toLowerCase()
+    const exactMatches = voices.filter((voice) => voice.lang.toLowerCase() === preferredLanguage)
+    const matchingVoices = exactMatches.length ? exactMatches : voices.filter(
+      (voice) => voice.lang.toLowerCase().split('-')[0] === preferredLanguage.split('-')[0],
+    )
+    utterance.voice = matchingVoices.find((voice) => voice.localService) ?? matchingVoices[0] ?? null
     function finish() {
       if (currentSpeech.current !== utterance) return false
       currentSpeech.current = null
@@ -32,7 +37,7 @@ export default function ListenControls({ word }: { word: string }) {
     }
     utterance.onend = finish
     utterance.onerror = () => {
-      if (finish()) setError('Could not play the word. Check that an English voice is available on this device.')
+      if (finish()) setError('Could not play the word. Check that a voice for this language is available on this device.')
     }
     currentSpeech.current = utterance
     synth.cancel()

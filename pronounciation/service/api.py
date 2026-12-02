@@ -46,11 +46,8 @@ MODEL_REGISTRY = Path(os.environ.get(
 BUNDLED_MODELS = {
     "es": MODEL_DIR / "nabu_multilingual_r0002.pt",
     "fr": MODEL_DIR / "nabu_multilingual_r0002.pt",
-    "de": MODEL_DIR / "nabu_multilingual_r0003.pt",
-    "ja": MODEL_DIR / "nabu_multilingual_r0003.pt",
-    "zh": MODEL_DIR / "nabu_multilingual_r0003.pt",
 }
-MIN_LANGUAGE_TRAIN_CLIPS = int(os.environ.get("NABU_MIN_LANGUAGE_TRAIN_CLIPS", "1000"))
+MIN_LANGUAGE_TRAIN_CLIPS = int(os.environ.get("NABU_MIN_LANGUAGE_TRAIN_CLIPS", "400"))
 MAX_WORD_SECONDS = 5.0
 
 # Curated local demo references. Do not expose arbitrary filesystem paths.

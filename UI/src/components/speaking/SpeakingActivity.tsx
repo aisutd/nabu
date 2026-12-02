@@ -13,6 +13,7 @@ import NabuAnswerAnimation from '../feedback/NabuAnswerAnimation'
 export type SpeakingActivityProps = {
   exerciseId?: string
   expectedText?: string
+  language?: string
   capture?: CaptureMode
   showReference?: boolean
   reference?: PracticeWord | null
@@ -32,12 +33,12 @@ export type SpeakingActivityProps = {
 type SessionProps = SpeakingActivityProps & { referenceWord?: string | null }
 
 function SpeakingSession({
-  exerciseId, expectedText, capture = 'video', referenceWord,
+  exerciseId, expectedText, language, capture = 'video', referenceWord,
   showReference = false, reference: providedReference, referencePlaceholder,
   showExpectedText = true, showHeading = true, showAnalysis = false, prepareReview = false, maxDurationMs,
   previousMismatch = false, onComplete, onAttemptReset, onBusyChange, onRecordingSaved,
 }: SessionProps) {
-  const activity = useSpeakingActivity({ exerciseId, expectedText, capture, prepareReview })
+  const activity = useSpeakingActivity({ exerciseId, expectedText, language, capture, prepareReview })
   const word = referenceWord ?? (expectedText?.trim().split(/\s+/).length === 1 ? expectedText.trim().toLowerCase() : null)
   const [fetchedReference, setReference] = useState<PracticeWord | null>(null)
   const reference = providedReference === undefined ? fetchedReference : providedReference
@@ -93,6 +94,9 @@ function SpeakingSession({
     <section aria-label="Speaking activity" className="min-w-0 [overflow-wrap:anywhere]">
       {feedbackPlay && <NabuAnswerAnimation key={feedbackPlay.id} correct={feedbackPlay.correct} recovered={feedbackPlay.recovered} onDone={() => setFeedbackPlay(null)} />}
       {showHeading && <h2 className="mb-5 text-2xl font-medium">{expectedText && showExpectedText ? `Say “${expectedText}”` : 'Your response'}</h2>}
+      {exerciseId && language && language !== 'en' && expectedText && (
+        <div className="mb-4"><ListenControls word={expectedText} language={language} /></div>
+      )}
       {referenceError && <p className="mb-4 text-sm text-muted-foreground">{referenceError}</p>}
       <div className={`grid min-w-0 grid-cols-1 gap-4 md:gap-6 ${hasReferencePanel ? 'md:grid-cols-2' : ''}`}>
         {hasReferencePanel && (
@@ -173,12 +177,12 @@ function ExerciseActivity(props: SpeakingActivityProps & { exerciseId: string })
   }, [props.exerciseId])
   if (error) return <p role="alert" className="text-destructive">{error}</p>
   if (!exercise) return <p role="status">Loading speaking exercise…</p>
-  return <SpeakingSession {...props} expectedText={exercise.expected_text} referenceWord={exercise.reference_word} capture={props.capture ?? exercise.capture} />
+  return <SpeakingSession {...props} expectedText={exercise.expected_text} language={exercise.language ?? props.language} prepareReview={props.prepareReview ?? Boolean(exercise.language)} referenceWord={exercise.reference_word} capture={props.capture ?? exercise.capture} />
 }
 
 export default function SpeakingActivity(props: SpeakingActivityProps) {
   // A different task gets a fresh recording session; unmounting releases media tracks and aborts requests.
-  const key = JSON.stringify([props.exerciseId, props.expectedText, props.capture, props.maxDurationMs])
+  const key = JSON.stringify([props.exerciseId, props.expectedText, props.language, props.capture, props.maxDurationMs])
   return props.exerciseId
     ? <ExerciseActivity key={key} {...props} exerciseId={props.exerciseId} />
     : <SpeakingSession key={key} {...props} />

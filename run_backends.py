@@ -55,6 +55,12 @@ async def lifespan(app):
     cameras = BrowserCameras(app.state.asl_demo)
     app.state.asl_cameras = cameras
 
+    def warm_speech_models():
+        mouth.warm_speech_model()
+        mouth.warm_speech_model("es")
+
+    Thread(target=warm_speech_models, name="nabu-speech-warmup", daemon=True).start()
+
     async def expire_idle_cameras():
         while True:
             await asyncio.sleep(30)

@@ -4,12 +4,12 @@ import type { CourseId } from '../../data/courses'
 // (`under: 'lesson'`): signing for ASL, handwriting and pronunciation for English. Profile
 // isn't in the menu; it has its own footer at the bottom of the sidebar.
 export const sidebarItems = [
-  { id: 'home', label: 'Learn', href: '#/home', courses: ['english', 'asl'] },
-  { id: 'lesson', label: 'Lessons', href: '#/lesson', courses: ['english', 'asl'] },
-  { id: 'shop', label: 'Shop', href: '#/shop', courses: ['english', 'asl'] },
+  { id: 'home', label: 'Learn', href: '#/home', courses: ['english', 'spanish', 'french', 'asl'] },
+  { id: 'lesson', label: 'Lessons', href: '#/lesson', courses: ['english', 'spanish', 'french', 'asl'] },
+  { id: 'shop', label: 'Shop', href: '#/shop', courses: ['english', 'spanish', 'french', 'asl'] },
   { id: 'asl', label: 'Signing Recognition', href: '#/asl', courses: ['asl'], under: 'lesson' },
   { id: 'handwriting', label: 'Handwriting', href: '#/handwriting', courses: ['english'], under: 'lesson' },
-  { id: 'pronunciation', label: 'Pronunciation', href: '#/pronunciation', courses: ['english'], under: 'lesson' },
+  { id: 'pronunciation', label: 'Pronunciation', href: '#/pronunciation', courses: ['english', 'spanish', 'french'], under: 'lesson' },
   { id: 'profile', label: 'Profile', href: '#/profile', courses: [] },
 ] as const satisfies readonly { id: string; label: string; href: string; courses: readonly CourseId[]; under?: string }[]
 

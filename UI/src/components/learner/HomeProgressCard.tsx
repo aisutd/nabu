@@ -1,7 +1,8 @@
 import type { Lesson } from '../../data/lessons'
-import { lessons } from '../../data/lessons'
 import type { ProgressMap } from '../../data/lesson_progress'
-import { lessonHref } from '../../data/learner_dashboard'
+import { courseLessonHref, courseLessons } from '../../data/courses'
+import type { SpokenCourse } from '../../data/courses'
+import { courseClaims, rankedBands } from '../../data/course_ranks'
 import { climbPosition, withPassedLessons } from '../../data/lesson_map'
 import { readLedger } from '../../data/clay'
 import type { TabletMood } from '../../data/time_away'
@@ -9,6 +10,7 @@ import ClayTablet from './ClayTablet'
 import NabuPortrait from './NabuPortrait'
 
 type Props = {
+  course?: SpokenCourse
   progress: ProgressMap
   next?: Lesson
   mood: TabletMood
@@ -29,9 +31,11 @@ function tabletWords(mood: TabletMood, daysAway: number, refreshCount: number) {
   return 'Tablet: soft'
 }
 
-export default function HomeProgressCard({ progress, next, mood, daysAway, hasPractised, refreshLessons }: Props) {
+export default function HomeProgressCard({ course = 'english', progress, next, mood, daysAway, hasPractised, refreshLessons }: Props) {
   // Lessons passed by jumping ahead fill the bar too.
-  const position = climbPosition(withPassedLessons(progress, readLedger().claimed), next?.id)
+  const bands = rankedBands[course]
+  const claimed = courseClaims(course, readLedger().claimed)
+  const position = climbPosition(withPassedLessons(progress, claimed, bands), next?.id, bands)
   const { band, rankCount, total, nextRankName, allDone } = position
   // Lessons waiting for a refresh don't count toward the bar until they're redone: that's the slip.
   const done = position.done - refreshLessons.filter((lesson) => band.lessonIds.includes(lesson.id)).length
@@ -41,7 +45,7 @@ export default function HomeProgressCard({ progress, next, mood, daysAway, hasPr
   const cursor = next && !refreshing ? progress[next.id]?.cursor ?? 0 : 0
   const barText = allDone ? 'Every lesson finished' : `${done} of ${total} lessons · ${nextRankName ? `next: ${nextRankName}` : 'the top of the ziggurat'}`
   const actionLabel = refreshing ? 'Start refreshing' : allDone ? 'Review a lesson' : isNewLearner ? 'Start learning' : 'Continue learning'
-  const actionLesson = next ?? lessons[0]
+  const actionLesson = next ?? courseLessons(course)[0]
 
   return (
     <section aria-label="Your climb" className="grid items-center gap-5 rounded-xl border bg-card p-5 shadow-card sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-8 sm:p-7">
@@ -59,7 +63,7 @@ export default function HomeProgressCard({ progress, next, mood, daysAway, hasPr
         <p className="mt-2 text-sm font-bold text-muted-foreground">{barText}</p>
         {hasPractised && <p className="mt-1 text-sm font-bold">{tabletWords(mood, daysAway, refreshLessons.length)}</p>}
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-          <a href={lessonHref(actionLesson.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-5 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+          <a href={courseLessonHref(course, actionLesson.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-5 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
             {actionLabel}<span className="sr-only">: {actionLesson.title}</span>
           </a>
           {next && (

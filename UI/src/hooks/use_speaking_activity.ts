@@ -4,6 +4,7 @@ import type { CaptureMode, SpeakingResult } from '../api/speaking'
 
 export type SpeakingOptions = {
   expectedText?: string
+  language?: string
   exerciseId?: string
   capture: CaptureMode
   prepareReview?: boolean

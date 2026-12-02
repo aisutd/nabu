@@ -1,4 +1,5 @@
 import type { ProgressMap } from './lesson_progress'
+import type { CourseId } from './courses'
 
 // Clay balls are the currency the shop spends. Clay lives apart
 // from lesson progress because "Practice again" wipes a lesson's run: counting clay from
@@ -38,7 +39,12 @@ export function clayBalance(ledger: ClayLedger): number {
 }
 
 // Claiming a lesson twice pays nothing, so a refresh, a replay or a second tab can't double-pay.
-export function claimLesson(ledger: ClayLedger, lessonId: string, now: Date, course: 'english' | 'asl' = 'english'): { ledger: ClayLedger; earned: number } {
+export function claimLesson(ledger: ClayLedger, lessonId: string, now: Date, course: CourseId = 'english'): { ledger: ClayLedger; earned: number } {
+  if (course === 'spanish' || course === 'french') {
+    const key = `${course}:${lessonId}`
+    if (ledger.claimed[key]) return { ledger, earned: 0 }
+    return { ledger: { ...ledger, claimed: { ...ledger.claimed, [key]: now.toISOString() } }, earned: ballsPerLesson }
+  }
   if (ledger.claimed[lessonId]) return { ledger, earned: 0 }
   // An ASL-first award pays once. Only an English finish counts toward English rank access.
   const aslKey = `asl:${lessonId}`
@@ -51,12 +57,12 @@ export function claimLesson(ledger: ClayLedger, lessonId: string, now: Date, cou
 
 // Jumping ahead pays each passed lesson once, as if it had been finished. Lessons that
 // already paid are skipped, so this is safe to run after every English finish.
-export function claimPassedLessons(ledger: ClayLedger, lessonIds: string[], now: Date): { ledger: ClayLedger; earned: number; count: number } {
+export function claimPassedLessons(ledger: ClayLedger, lessonIds: string[], now: Date, course: CourseId = 'english'): { ledger: ClayLedger; earned: number; count: number } {
   let current = ledger
   let earned = 0
   let count = 0
   for (const lessonId of lessonIds) {
-    const result = claimLesson(current, lessonId, now)
+    const result = claimLesson(current, lessonId, now, course)
     current = result.ledger
     earned += result.earned
     if (result.earned > 0) count += 1

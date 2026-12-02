@@ -7,14 +7,28 @@ import useTimeAway from '../../hooks/use_time_away'
 import WeeklyProgress from '../../components/learner/WeeklyProgress'
 import { learningDashboard } from '../../data/learner_dashboard'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
+import { courseLessonHref } from '../../data/courses'
+import type { SpokenCourse } from '../../data/courses'
+import { nextRankedLesson } from '../../data/course_ranks'
+import { readLedger } from '../../data/clay'
 import useLessonProgress from '../../hooks/use_lesson_progress'
 
 // Each skill belongs to one course, matching the sidebar: the switch decides what's offered.
 const practices = [
-  { title: 'ASL', href: '#/asl', symbol: '✋', description: 'Practice fingerspelling with live feedback.', accent: 'bg-success/15', course: 'asl' },
-  { title: 'Pronunciation', href: '#/pronunciation', symbol: 'Aa', description: 'Listen, repeat, and play back your take.', accent: 'bg-info/15 text-info', course: 'english' },
-  { title: 'Handwriting', href: '#/handwriting', symbol: '✎', description: 'Compare your handwriting with a reference glyph.', accent: 'bg-primary/10 text-primary', course: 'english' },
+  { title: 'ASL', href: '#/asl', symbol: '✋', description: 'Practice fingerspelling with live feedback.', accent: 'bg-success/15', courses: ['asl'] },
+  { title: 'Pronunciation', href: '#/pronunciation', symbol: 'Aa', description: 'Listen, repeat, and play back your take.', accent: 'bg-info/15 text-info', courses: ['english', 'spanish', 'french'] },
+  { title: 'Handwriting', href: '#/handwriting', symbol: '✎', description: 'Compare your handwriting with a reference glyph.', accent: 'bg-primary/10 text-primary', courses: ['english'] },
 ]
+
+function SpokenHomeProgress({ course, timeAway }: {
+  course: Exclude<SpokenCourse, 'english'>
+  timeAway: ReturnType<typeof useTimeAway>
+}) {
+  const { progress } = useLessonProgress(course)
+  const next = nextRankedLesson(course, progress, readLedger().claimed)
+  return <HomeProgressCard course={course} progress={progress} next={next}
+    mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={[]} />
+}
 
 export default function HomePage() {
   const { progress } = useLessonProgress()
@@ -40,15 +54,16 @@ export default function HomePage() {
         </a>
       </header>
       {dailyReminder && !dashboard.activity[dashboard.today] && <p className="rounded-lg border bg-warning/15 p-3 text-sm">Your daily practice is ready. A lesson question or recorded take counts toward today.</p>}
-      {timeAway.screen && <TimeAwayDialog mood={timeAway.screen} daysAway={timeAway.daysAway} refreshCount={timeAway.refreshLessons.length} bucketsUsed={timeAway.bucketsUsed} next={next} onClose={timeAway.closeScreen} />}
+      {course === 'english' && timeAway.screen && <TimeAwayDialog mood={timeAway.screen} daysAway={timeAway.daysAway} refreshCount={timeAway.refreshLessons.length} bucketsUsed={timeAway.bucketsUsed} next={next} onClose={timeAway.closeScreen} />}
       <CourseSwitch />
       {course === 'asl'
         ? <AslProgressCard progress={aslProgress} mood={timeAway.mood} />
-        : <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />}
+        : course === 'english' ? <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />
+        : <SpokenHomeProgress key={course} course={course} timeAway={timeAway} />}
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading" className="mb-3 text-2xl font-semibold">Practice a skill</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          {practices.filter((practice) => practice.course === course).map(({ title, href, symbol, description, accent }) => (
+          {practices.filter((practice) => practice.courses.includes(course)).map(({ title, href, symbol, description, accent }) => (
             <a key={href} href={href} className="flex flex-col rounded-xl border bg-card p-5 shadow-card hover:bg-secondary">
               <span aria-hidden="true" className={`mb-4 grid size-10 place-items-center rounded-lg font-heading text-xl ${accent}`}>{symbol}</span>
               <h3 className="text-xl font-semibold">{title}</h3>
@@ -60,7 +75,7 @@ export default function HomePage() {
       </section>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <WeeklyProgress week={dashboard.week} activity={dashboard.activity} count={dashboard.weekDays} today={dashboard.today} />
-        <a href="#/lesson" className="flex flex-col justify-center rounded-xl border bg-primary/10 p-5 hover:bg-primary/15 sm:p-6">
+        <a href={courseLessonHref(course, '')} className="flex flex-col justify-center rounded-xl border bg-primary/10 p-5 hover:bg-primary/15 sm:p-6">
           <strong className="font-heading text-2xl">Explore lessons <span aria-hidden="true">→</span></strong>
           <span className="mt-2 text-sm">Browse the full learning path.</span>
         </a>
