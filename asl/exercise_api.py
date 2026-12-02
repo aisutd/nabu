@@ -1,22 +1,42 @@
 """HTTP contract for retryable ASL word exercises on the unified backend."""
 
 from contextlib import contextmanager
+from threading import Lock
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from .asl_core import MAX_DECODE_COLUMNS
 from .browser_camera import frame_missing, request_demo
 from .practice_bank import course_catalog
+from .practice_decoder import visual_column
+from .sentence_decoder import decode_sentence, load_language_model
 from .word_exercises import ExerciseError
 
 router = APIRouter(prefix="/asl-api/exercises", tags=["ASL"])
+MAX_CONTEXT_SENTENCES = 5
+MAX_CONTEXT_CHARACTERS = 200
+# The language model loads once and is not safe to run from two requests at the same time.
+language_lock = Lock()
 
 
 class StartExercise(BaseModel):
     exercise_id: str
     session_id: UUID
+
+
+class Candidate(BaseModel):
+    label: str = Field(pattern=r"^[a-z0-9_]{1,64}$")
+    score: float
+
+
+class DecodeRequest(BaseModel):
+    """One column per signed word, each holding the camera's ranked candidates."""
+
+    columns: list[list[Candidate]] = Field(max_length=MAX_DECODE_COLUMNS)
+    previous_sentences: list[str] = Field(default=[], max_length=MAX_CONTEXT_SENTENCES)
 
 
 @contextmanager
@@ -65,6 +85,20 @@ def start(body: StartExercise, request: Request):
         state = demo.exercises.start(str(body.session_id), body.exercise_id,
                                      exercise_words(recognizer), cursor, letters, held)
         return response(demo, state)
+
+
+@router.post("/decode")
+def decode(body: DecodeRequest, request: Request):
+    """Pick the most sensible sentence from ranked sign candidates; ties keep every reading."""
+    language = getattr(request.app.state, "asl_language", None)
+    if language is None:
+        language = load_language_model()
+        request.app.state.asl_language = language
+    columns = [visual_column((c.label, c.score) for c in column) for column in body.columns]
+    context = [sentence[:MAX_CONTEXT_CHARACTERS] for sentence in body.previous_sentences]
+    with language_lock:
+        result = decode_sentence(columns, language, context)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.get("")
