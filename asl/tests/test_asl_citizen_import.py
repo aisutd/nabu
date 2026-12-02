@@ -67,3 +67,55 @@ def test_only_wanted_signs_are_selected_per_participant():
     chosen = citizen.select_videos(rows, {"mother", "drink", "thank_you"})
     assert chosen == {"1": [("mother", "a.mp4")],
                       "2": [("drink", "c.mp4"), ("thank_you", "e.mp4")]}
+
+
+def fake_archive(extra_entries=()):
+    """A tiny ASL Citizen-shaped zip in memory, plus a range reader over its bytes."""
+    import io
+    import zipfile
+
+    header = "Participant ID,Video file,Gloss,ASL-LEX Code\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("ASL_Citizen/splits/train.csv",
+                         header + "P1,1-MOTHER.mp4,MOTHER,x\nP1,2-TREE.mp4,TREE,x\n",
+                         compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr("ASL_Citizen/splits/val.csv", header + "P2,3-MOTHER.mp4,MOTHER,x\n")
+        archive.writestr("ASL_Citizen/splits/test.csv", header)
+        archive.writestr("ASL_Citizen/use.txt", "LICENCE TERMS")
+        archive.writestr("ASL_Citizen/videos/1-MOTHER.mp4", b"video one" * 500,
+                         compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr("ASL_Citizen/videos/2-TREE.mp4", b"not wanted")
+        archive.writestr("ASL_Citizen/videos/3-MOTHER.mp4", b"video three")
+        for name, data in extra_entries:
+            archive.writestr(name, data)
+    data = buffer.getvalue()
+    requests = []
+
+    def fetch(start, end):
+        requests.append((start, end))
+        return data[start:end + 1]
+
+    return fetch, len(data), requests
+
+
+def test_fetch_downloads_only_the_index_and_wanted_videos(tmp_path):
+    fetch, size, requests = fake_archive()
+    citizen.fetch_dataset(tmp_path, {"mother"}, fetch=fetch, size=size)
+    videos = sorted(path.name for path in (tmp_path / "videos").iterdir())
+    assert videos == ["1-MOTHER.mp4", "3-MOTHER.mp4"]
+    assert (tmp_path / "videos" / "1-MOTHER.mp4").read_bytes() == b"video one" * 500
+    assert (tmp_path / "use.txt").read_text() == "LICENCE TERMS"
+    assert len(citizen.read_index(tmp_path)) == 3
+    # A second run finds everything already on disk: it reads the table of contents only.
+    before = len(requests)
+    citizen.zip_entries(fetch, size)
+    contents_only = len(requests) - before
+    before = len(requests)
+    citizen.fetch_dataset(tmp_path, {"mother"}, fetch=fetch, size=size)
+    assert len(requests) - before == contents_only
+
+
+def test_fetch_refuses_entries_that_would_escape_the_dataset_folder(tmp_path):
+    with pytest.raises(ValueError, match="outside"):
+        citizen.local_path(tmp_path, "ASL_Citizen/../../evil.txt")

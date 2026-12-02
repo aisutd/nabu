@@ -4,15 +4,24 @@ Only landmark numbers are saved, never video frames. Each participant becomes on
 so training can hold out whole signers with --test-signers.
 
 Usage (from the asl folder; the dataset stays outside OneDrive):
-python 9_import_asl_citizen.py C:/datasets/asl_citizen --signs mother father drink
-python 9_import_asl_citizen.py C:/datasets/asl_citizen --find mother
+python 9_import_asl_citizen.py C:/datasets/ASL_Citizen --fetch --signs mother father drink
+python 9_import_asl_citizen.py C:/datasets/ASL_Citizen --fetch --find mother
+
+--fetch downloads only the split lists and the chosen words' videos from Microsoft's
+42.8 GB zip (a few hundred MB for 25 words), so the whole archive is never needed.
+Read and accept the dataset licence on Microsoft's download page first.
 """
 
 import argparse
 import csv
+import io
+import os
 import re
+import urllib.request
+import zipfile
+import zlib
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +48,135 @@ VARIANT_SUFFIX = re.compile(r"(\d+)\Z")
 # One movement per label: a second variant would teach the model two signs under one name.
 KEPT_VARIANTS = ("", "1")
 GLOSS_ALIASES = {"thankyou": "thank_you"}
+DATASET_URL = ("https://download.microsoft.com/download/b/8/8/"
+               "b88c0bae-e6c1-43e1-8726-98cf5af36ca4/ASL_Citizen.zip")
+ZIP_ROOT = "ASL_Citizen/"
+LICENCE_FILE = "use.txt"
+FETCH_WORKERS = 8  # downloads wait mostly on network round trips, not bandwidth
+FETCH_TIMEOUT_SECONDS = 60
+READ_CHUNK_BYTES = 1 << 20
+# A zip's local file header is 30 bytes; the name and extra-field lengths sit at its end.
+LOCAL_HEADER_BYTES = 30
+NAME_LENGTH_AT = slice(26, 28)
+EXTRA_LENGTH_AT = slice(28, 30)
+
+
+def http_range(url):
+    """Return a function that downloads bytes start..end (inclusive) of the file at url."""
+    def fetch(start, end):
+        request = urllib.request.Request(url, headers={"Range": f"bytes={start}-{end}"})
+        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
+            return response.read()
+    return fetch
+
+
+def remote_size(url):
+    request = urllib.request.Request(url, method="HEAD")
+    with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
+        return int(response.headers["Content-Length"])
+
+
+class RangeReader(io.RawIOBase):
+    """A read-only, seekable view of a remote file, so zipfile can read its table of contents."""
+
+    def __init__(self, fetch, size):
+        self.fetch = fetch
+        self.size = size
+        self.position = 0
+        self.cache_start = 0
+        self.cache = b""
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.position
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        origins = {io.SEEK_SET: 0, io.SEEK_CUR: self.position, io.SEEK_END: self.size}
+        self.position = origins[whence] + offset
+        return self.position
+
+    def readinto(self, buffer):
+        wanted = min(len(buffer), self.size - self.position)
+        if wanted <= 0:
+            return 0
+        cached_end = self.cache_start + len(self.cache)
+        if not self.cache_start <= self.position <= self.position + wanted <= cached_end:
+            # Read ahead, since zipfile asks for many small pieces of the table of contents.
+            end = min(self.position + max(wanted, READ_CHUNK_BYTES), self.size) - 1
+            self.cache_start, self.cache = self.position, self.fetch(self.position, end)
+        offset = self.position - self.cache_start
+        data = self.cache[offset:offset + wanted]
+        buffer[:len(data)] = data
+        self.position += len(data)
+        return len(data)
+
+
+def zip_entries(fetch, size):
+    with zipfile.ZipFile(io.BufferedReader(RangeReader(fetch, size))) as archive:
+        return {info.filename: info for info in archive.infolist()}
+
+
+def entry_bytes(fetch, info):
+    """Download one file from inside the remote zip with two range requests."""
+    header = fetch(info.header_offset, info.header_offset + LOCAL_HEADER_BYTES - 1)
+    name_length = int.from_bytes(header[NAME_LENGTH_AT], "little")
+    extra_length = int.from_bytes(header[EXTRA_LENGTH_AT], "little")
+    start = info.header_offset + LOCAL_HEADER_BYTES + name_length + extra_length
+    data = fetch(start, start + info.compress_size - 1) if info.compress_size else b""
+    if info.compress_type == zipfile.ZIP_DEFLATED:
+        data = zlib.decompress(data, -zlib.MAX_WBITS)
+    elif info.compress_type != zipfile.ZIP_STORED:
+        raise ValueError(f"{info.filename} uses an unsupported compression method.")
+    if zlib.crc32(data) != info.CRC:
+        raise ValueError(f"{info.filename} arrived damaged. Run the command again.")
+    return data
+
+
+def local_path(dataset_dir, name):
+    """Where a zip entry goes, refusing names that would escape the dataset folder."""
+    root = os.path.abspath(dataset_dir)
+    target = os.path.abspath(os.path.join(root, name.removeprefix(ZIP_ROOT)))
+    if os.path.commonpath([root, target]) != root or target == root:
+        raise ValueError(f"Refusing to write {name} outside {root}.")
+    return Path(target)
+
+
+def fetch_entries(fetch, entries, names, dataset_dir):
+    """Download the named entries that are not already complete on disk."""
+    missing = [name for name in names if not (
+        local_path(dataset_dir, name).exists()
+        and local_path(dataset_dir, name).stat().st_size == entries[name].file_size)]
+
+    def save(name):
+        target = local_path(dataset_dir, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(entry_bytes(fetch, entries[name]))
+
+    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+        for done, _ in enumerate(pool.map(save, missing), 1):
+            if done % 100 == 0 or done == len(missing):
+                print(f"Downloaded {done}/{len(missing)} files.")
+    return len(missing)
+
+
+def fetch_dataset(dataset_dir, signs, fetch=None, size=None):
+    """Download the split lists, the licence text and the chosen words' videos only."""
+    fetch = fetch or http_range(DATASET_URL)
+    size = size or remote_size(DATASET_URL)
+    entries = zip_entries(fetch, size)
+    index = [f"{ZIP_ROOT}splits/{name}" for name in SPLIT_FILES] + [ZIP_ROOT + LICENCE_FILE]
+    fetch_entries(fetch, entries, index, dataset_dir)
+    chosen = select_videos(read_index(dataset_dir), signs)
+    videos = [f"{ZIP_ROOT}videos/{name}" for clips in chosen.values() for _, name in clips]
+    absent = [name for name in videos if name not in entries]
+    if absent:
+        print(f"{len(absent)} listed videos are not in the zip and will be skipped.")
+    fetch_entries(fetch, entries, [name for name in videos if name in entries], dataset_dir)
 
 
 def gloss_word(gloss):
@@ -209,7 +347,9 @@ def import_participant(job):
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset_dir", type=Path, help="Unzipped ASL Citizen folder")
+    parser.add_argument("dataset_dir", type=Path, help="ASL Citizen folder, outside OneDrive")
+    parser.add_argument("--fetch", action="store_true",
+                        help="Download only the needed files from Microsoft first")
     parser.add_argument("--signs", nargs="+", choices=[s for s in DYNAMIC_SIGNS if s != NO_SIGN])
     parser.add_argument("--find", help="List dataset glosses containing this text, then stop")
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
@@ -233,6 +373,10 @@ def print_matching_glosses(rows, text):
 
 def main():
     args = parse_args()
+    if args.fetch:
+        print("Using ASL Citizen means accepting its licence; it is saved as "
+              f"{Path(args.dataset_dir) / LICENCE_FILE}.")
+        fetch_dataset(args.dataset_dir, set(args.signs or ()))
     rows = read_index(args.dataset_dir)
     if args.find:
         print_matching_glosses(rows, args.find)

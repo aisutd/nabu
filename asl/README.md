@@ -218,6 +218,65 @@ score segment overlap. The classifier and segmenter receive no cue or target lab
 The report includes misses, duplicate events, per-sign outcomes and negative clips.
 Guided training recordings are excluded from evaluation. Use a new report path.
 
+## Word model from ASL Citizen
+
+[ASL Citizen](https://www.microsoft.com/en-us/research/project/asl-citizen/) has about
+30 webcam videos per sign from different signers. Each person who builds this model
+downloads the data from Microsoft and accepts its research licence: non-commercial
+research only, do not share the data or anything made from it, and delete it when the
+research ends. Read the licence before starting. `--fetch` saves a copy as `use.txt`.
+
+The importer reads only the needed files out of Microsoft's 42.8 GB zip: the split lists
+and the chosen words' videos, about 400 MB for the 25 words below. It then runs the live
+two-hand detector over every video (about 11 minutes) and saves one landmark session per
+dataset signer in `asl/my_signs`. It never saves video frames. Keep the dataset outside
+OneDrive. Run from the repository root:
+
+```powershell
+$dataset = 'C:/datasets/ASL_Citizen'
+$words = @('hello', 'thank_you', 'yes', 'no', 'happy', 'birthday', 'more', 'my', 'you', 'me',
+  'mother', 'father', 'drink', 'eat', 'want', 'like', 'water', 'milk', 'juice', 'apple',
+  'onion', 'sour', 'please', 'good', 'name')
+python -B asl/9_import_asl_citizen.py $dataset --fetch --signs $words
+```
+
+Use `--fetch --find <word>` to check how the dataset names a sign. Only variant 1 of
+signs with two variants (for example `DRINK1`, not `DRINK2`) is used, so each label is one
+movement. The dataset has no `no_sign` examples, so record two short sessions of your own
+unrelated movements (rest, scratch, reach, change hand shapes), under separate signer IDs so
+one can be held out:
+
+```powershell
+python -B asl/6_record_signs.py nosign1 --two-hands --signer nosign-train --signs no_sign
+python -B asl/6_record_signs.py nosign2 --two-hands --signer nosign-test --signs no_sign
+```
+
+Train with six dataset signers and the second `no_sign` session held out, then restart the
+backend. The server loads `asl/asl_sign_model_local.p` in preference to the committed
+`asl/asl_sign_model.p`; git ignores the local file, so it is never shared by accident.
+
+```powershell
+python -B asl/7_train_signs.py --bridged-motion --signs no_sign $words --test-signers citizen_P11 citizen_P15 citizen_P17 citizen_P18 citizen_P21 citizen_P22 nosign-test --output asl/asl_sign_model_local.p --report $env:TEMP/citizen-report.json
+```
+
+Add `--overwrite` to replace an earlier local model. The startup log names the model it
+loaded, for example `Sign model: asl_sign_model_local.p (26 labels)`. On the held-out
+dataset signers the first run ranked the right word first 76% of the time and in its top
+three 90% of the time. Most mistakes are signs with the same hand shape in a different
+place, such as MOTHER and FATHER or APPLE and ONION, because the model sees hands only.
+Accuracy on your own signing is untested until you try it; recording a few of your own
+clips per word and training again usually helps.
+
+Sentence decoding needs `transformers` and downloads the SmolLM2-135M language model
+(about 270 MB) on first use. Without them it falls back to the camera's own ranking.
+`GET /asl-api/exercises/sentence` returns the decoded sentence, close alternatives, each
+word's top guesses (`grid`) and the last ten movements' raw guesses; a two-second pause
+starts a new sentence, and `POST /asl-api/exercises/sentence/clear` starts again.
+`POST /asl-api/exercises/decode` decodes a grid sent by the client.
+
+The root `requirements.txt` pins versions that need Python 3.12 or newer. On Python 3.11,
+installing the same packages without the version pins works.
+
 ## Checks
 
 With the existing dependencies and ASL dev tools installed in a working environment:
