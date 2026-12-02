@@ -75,6 +75,15 @@ def test_legacy_prompt_ignores_rank_two():
     assert not store.active.matched
 
 
+def test_single_word_uses_recognized_label_and_allows_ambiguous_retry():
+    store = WordExercises()
+    store.start("one", "celebrations-happy", ("happy",), 0)
+    store.observe(word(1, ("birthday", .65), ("happy", .35), status="recognized", reason=None))
+    assert not store.active.matched
+    store.observe(word(2, ("birthday", .51), ("happy", .49)))
+    assert store.submit("one")["result"] == "complete"
+
+
 def test_flickering_letter_rank_is_one_ambiguous_observation():
     spelling = SpellingAttempt("U")
     for i in range(12):
@@ -145,3 +154,31 @@ def test_http_catalog_and_spelling_use_the_static_model_only():
 def test_catalog_can_be_read_with_all_models_offline():
     assert not any(q["model_supports_targets"] for unit in course_catalog((), ())["units"]
                    for q in unit["questions"])
+
+
+def test_catalog_and_draft_require_all_pilot_words_to_be_enabled():
+    from asl.exercise_api import router
+    from asl.live_demo import LiveDemo
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    recognizer = SimpleNamespace(
+        letter_bundle={"labels": []},
+        sign_bundle={"labels": ["more", "thank_you", "no_sign"], "exercise_labels": ["more"]},
+        attempt_count=0, segmenter=SimpleNamespace(moving=False), dynamic_error=None,
+    )
+    app = FastAPI()
+    app.state.asl_demo = LiveDemo(recognizer)
+    app.include_router(router)
+    async def check():
+        async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as client:
+            path = "/asl-api/exercises"
+            questions = {q["exercise_id"]: q for unit in (await client.get(path)).json()["units"]
+                         for q in unit["questions"]}
+            for key in ("greetings-thanks", "review-request-then-thank", "requests-more"):
+                ready = key == "requests-more"
+                assert questions[key]["model_supports_targets"] is ready
+                body = {"exercise_id": key, "session_id": str(uuid4())}
+                result = await client.post(path, json=body)
+                assert result.status_code == (200 if ready else 503)
+    asyncio.run(check())

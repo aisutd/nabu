@@ -48,18 +48,22 @@ def response(demo, state):
     )
 
 
+def exercise_words(recognizer):
+    bundle = recognizer.sign_bundle or {}
+    return bundle.get("exercise_labels", bundle.get("labels", ()))
+
+
 @router.post("")
 def start(body: StartExercise, request: Request):
     with locked_demo(request) as demo:
         recognizer = demo.recognizer
-        labels = (recognizer.sign_bundle or {}).get("labels", [])
         # A movement already in progress belongs to the time before Sign now.
         cursor = recognizer.attempt_count + int(recognizer.segmenter.moving)
         letters = getattr(recognizer, "letter_bundle", {}).get("labels", ())
         guesses = getattr(recognizer, "state", {}).get("guesses", ())
         held = guesses[0]["label"] if guesses else None
-        state = demo.exercises.start(str(body.session_id), body.exercise_id, labels, cursor,
-                                     letters, held)
+        state = demo.exercises.start(str(body.session_id), body.exercise_id,
+                                     exercise_words(recognizer), cursor, letters, held)
         return response(demo, state)
 
 
@@ -71,7 +75,7 @@ def catalog(request: Request):
     else:
         with demo.lock:
             recognizer = demo.recognizer
-            words = (recognizer.sign_bundle or {}).get("labels", ())
+            words = exercise_words(recognizer)
             letters = recognizer.letter_bundle["labels"]
             data = course_catalog(words, letters)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
