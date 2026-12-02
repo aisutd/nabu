@@ -27,10 +27,22 @@ def test_gloss_names_map_to_our_labels(gloss, label):
     assert citizen.gloss_word(gloss) == label
 
 
-def test_phases_follow_the_visible_hand_and_always_include_rest():
-    assert citizen.clip_phases(pair_frames([0, 0, 1, 1, 1, 0])).tolist() == [0, 0, 1, 1, 1, 2]
-    # A hand visible from the first frame still leaves one rest frame at each end.
-    assert citizen.clip_phases(pair_frames([1, 1, 1, 1])).tolist() == [0, 1, 1, 2]
+def test_clip_is_trimmed_to_the_hand_and_held_still_at_both_ends():
+    frames = pair_frames([0, 0, 1, 1, 1, 0])
+    pixels, seconds, phases = citizen.held_clip(frames, np.arange(6) / 30)
+    hold = round(citizen.HOLD_SECONDS * 30)
+    assert phases.tolist() == [0] * hold + [1] * 3 + [2] * hold
+    np.testing.assert_array_equal(pixels[0], frames[2])
+    np.testing.assert_array_equal(pixels[-1], frames[4])
+    assert np.allclose(np.diff(seconds), 1 / 30)
+    assert citizen.held_clip(pair_frames([0, 1, 0]), np.arange(3) / 30) is None
+
+
+def test_a_flickering_hand_label_stays_in_one_slot():
+    frames = pair_frames([1, 1, 1, 1])
+    frames[1] = frames[1][::-1]  # the detector called the same hand "Left" for one frame
+    steady = citizen.steady_hand_slots(frames)
+    assert citizen.visible_slots(steady).tolist() == [[False, True]] * 4
 
 
 def test_participant_session_passes_the_recording_validator():
@@ -48,7 +60,10 @@ def test_only_wanted_signs_are_selected_per_participant():
     rows = [
         {"Participant ID": "1", "Video file": "a.mp4", "Gloss": "MOTHER"},
         {"Participant ID": "1", "Video file": "b.mp4", "Gloss": "TREE"},
-        {"Participant ID": "2", "Video file": "c.mp4", "Gloss": "FATHER2"},
+        {"Participant ID": "2", "Video file": "c.mp4", "Gloss": "DRINK1"},
+        {"Participant ID": "2", "Video file": "d.mp4", "Gloss": "DRINK2"},
+        {"Participant ID": "2", "Video file": "e.mp4", "Gloss": "THANKYOU"},
     ]
-    chosen = citizen.select_videos(rows, {"mother", "father"})
-    assert chosen == {"1": [("mother", "a.mp4")], "2": [("father", "c.mp4")]}
+    chosen = citizen.select_videos(rows, {"mother", "drink", "thank_you"})
+    assert chosen == {"1": [("mother", "a.mp4")],
+                      "2": [("drink", "c.mp4"), ("thank_you", "e.mp4")]}

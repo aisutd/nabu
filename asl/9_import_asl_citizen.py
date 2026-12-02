@@ -11,7 +11,7 @@ python 9_import_asl_citizen.py C:/datasets/asl_citizen --find mother
 import argparse
 import csv
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -31,13 +31,25 @@ SESSION_PREFIX = "citizen_"
 DEFAULT_WORKERS = 4
 FALLBACK_FPS = 30.0
 START_REST, SIGNING, END_REST = 0, 1, 2
-# Glosses can carry a variant number, such as APPLE2 for a second way to sign APPLE.
-VARIANT_SUFFIX = re.compile(r"\d+\Z")
+# Longer than the motion detector's 0.25 s rest, so it is ready before the sign starts.
+HOLD_SECONDS = 0.5
+MIN_SIGN_FRAMES = 3
+# Glosses can carry a variant number, such as DRINK2 for a second, different way to sign it.
+VARIANT_SUFFIX = re.compile(r"(\d+)\Z")
+# One movement per label: a second variant would teach the model two signs under one name.
+KEPT_VARIANTS = ("", "1")
+GLOSS_ALIASES = {"thankyou": "thank_you"}
 
 
 def gloss_word(gloss):
-    """MOTHER, mother and MOTHER2 all name our label 'mother'."""
-    return VARIANT_SUFFIX.sub("", gloss.strip()).lower().replace(" ", "_").replace("-", "_")
+    """MOTHER, mother and MOTHER2 all name our label 'mother'; THANKYOU names 'thank_you'."""
+    word = VARIANT_SUFFIX.sub("", gloss.strip()).lower().replace(" ", "_").replace("-", "_")
+    return GLOSS_ALIASES.get(word, word)
+
+
+def gloss_variant(gloss):
+    match = VARIANT_SUFFIX.search(gloss.strip())
+    return match.group(1) if match else ""
 
 
 def read_index(dataset_dir):
@@ -62,24 +74,64 @@ def select_videos(rows, signs):
     chosen = defaultdict(list)
     for row in rows:
         sign = gloss_word(row[GLOSS_COLUMN])
-        if sign in signs:
+        if sign in signs and gloss_variant(row[GLOSS_COLUMN]) in KEPT_VARIANTS:
             chosen[row[PARTICIPANT_COLUMN].strip()].append((sign, row[VIDEO_COLUMN].strip()))
     return dict(chosen)
 
 
-def clip_phases(pixels):
-    """Label frames before the first visible hand as rest, the visible span as signing.
+def visible_slots(pixels):
+    """Which of the two hand slots shows a hand, per frame: shape (frames, 2)."""
+    return ~np.isnan(pixels).all(axis=(2, 3))
 
-    The dataset has no timed phases like our recorder, so this stands in for them. The
-    first and last frames always count as rest so every clip has all three phases.
+
+def steady_hand_slots(pixels):
+    """Keep a one-handed sign in one slot when the detector's left/right label flickers.
+
+    A flip would otherwise look like the hand set changing, which cancels the movement.
+    Two-handed signs are left as they are.
     """
-    visible = np.flatnonzero(~np.isnan(pixels).all(axis=(1, 2, 3)))
-    phases = np.full(len(pixels), SIGNING)
-    first = max(visible[0], 1) if len(visible) else 1
-    last = min(visible[-1], len(pixels) - 2) if len(visible) else len(pixels) - 2
-    phases[:first] = START_REST
-    phases[last + 1:] = END_REST
-    return phases
+    shown = visible_slots(pixels)
+    sets = Counter(tuple(row) for row in shown if row.any())
+    if not sets:
+        return pixels
+    dominant = sets.most_common(1)[0][0]
+    if all(dominant):
+        return pixels
+    keep = dominant.index(True)
+    other = 1 - keep
+    steady = pixels.copy()
+    for index, row in enumerate(shown):
+        if row[other]:
+            if not row[keep]:
+                steady[index, keep] = pixels[index, other]
+            steady[index, other] = np.nan
+    return steady
+
+
+def held_clip(pixels, seconds):
+    """Trim to the signing hands and hold the first and last pose still at each end.
+
+    Dataset signers start and finish with their hands out of view, so the hand enters
+    already moving. The live motion detector only starts a sign after a still hand, as
+    our recorder's "Hold still" phases provide. Returns (pixels, seconds, phases) or None.
+    """
+    steady = steady_hand_slots(pixels)
+    shown = visible_slots(steady)
+    sets = Counter(tuple(row) for row in shown if row.any())
+    if not sets:
+        return None
+    dominant = np.array(sets.most_common(1)[0][0])
+    matching = np.flatnonzero((shown == dominant).all(axis=1))
+    if len(matching) < MIN_SIGN_FRAMES:
+        return None
+    span = steady[matching[0]:matching[-1] + 1]
+    step = float(np.median(np.diff(seconds))) if len(seconds) > 1 else 1 / FALLBACK_FPS
+    hold = max(1, round(HOLD_SECONDS / step))
+    frames = np.concatenate([np.repeat(span[:1], hold, axis=0), span,
+                             np.repeat(span[-1:], hold, axis=0)])
+    phases = np.concatenate([np.full(hold, START_REST), np.full(len(span), SIGNING),
+                             np.full(hold, END_REST)])
+    return frames, np.arange(len(frames)) * step, phases
 
 
 def video_landmarks(path):
@@ -114,12 +166,14 @@ def participant_session(participant, clips, signs):
     session_id = recording_identifier(SESSION_PREFIX + safe_participant)
     arrays = {"pixels": [], "seconds": [], "phase": [], "clip": []}
     labels = []
-    for sign, pixels, seconds in clips:
-        if len(pixels) < len((START_REST, SIGNING, END_REST)):
+    for sign, raw_pixels, raw_seconds in clips:
+        held = held_clip(raw_pixels, raw_seconds)
+        if held is None:
             continue
+        pixels, seconds, phases = held
         arrays["pixels"].append(pixels)
         arrays["seconds"].append(seconds)
-        arrays["phase"].append(clip_phases(pixels))
+        arrays["phase"].append(phases)
         arrays["clip"].append(np.full(len(pixels), len(labels)))
         labels.append(sign)
     if not labels:

@@ -132,6 +132,17 @@
           </div>
           <p id="sign-note" class="mt-2 text-sm text-muted-foreground"></p>
         </section>
+
+        <section class="rounded-xl border bg-card p-5 shadow-sm" aria-labelledby="sentence-title">
+          <div class="mb-2 flex items-center justify-between gap-3">
+            <h2 id="sentence-title" class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Sentence</h2>
+            <button id="sentence-clear" class="rounded-md bg-secondary px-4 py-2 font-bold text-secondary-foreground hover:bg-accent">New sentence</button>
+          </div>
+          <p id="sentence" aria-live="polite" class="min-h-10 break-words font-heading text-3xl font-semibold"></p>
+          <p id="sentence-also" class="mt-1 hidden text-base text-muted-foreground"></p>
+          <ol id="sentence-grid" aria-label="Top guesses for each signed word" class="mt-4 flex flex-wrap gap-3"></ol>
+          <p id="sentence-note" class="mt-3 text-sm text-muted-foreground">Sign words with a short pause after each. Rest for 2 seconds to start a new sentence.</p>
+        </section>
       </div>
     </main>
 
@@ -200,6 +211,61 @@
       showGuesses(state.guesses || []);
       showSign(state);
     }
+
+    function wordText(label) {
+      return label.replaceAll("_", " ").toUpperCase();
+    }
+
+    // One column per signed word; the decoder's choice is marked with a tick and bold
+    // text so it never relies on colour alone.
+    function showGrid(grid, chosen) {
+      $("sentence-grid").replaceChildren(...grid.map((column, index) => {
+        const word = document.createElement("li");
+        word.className = "flex min-w-24 flex-col gap-1 rounded-lg bg-muted p-2";
+        const heading = document.createElement("span");
+        heading.className = "text-xs font-bold uppercase tracking-wide text-muted-foreground";
+        heading.textContent = `Word ${index + 1}`;
+        word.append(heading);
+        column.forEach((guess) => {
+          const row = document.createElement("span");
+          const picked = guess.label === chosen[index];
+          row.className = picked
+            ? "rounded-md bg-card px-2 py-1 font-bold text-foreground ring-2 ring-primary"
+            : "px-2 py-1 text-muted-foreground";
+          row.textContent = `${picked ? "✓ " : ""}${wordText(guess.label)} ${percent(guess.score)}`;
+          word.append(row);
+        });
+        return word;
+      }));
+    }
+
+    function renderSentence(result) {
+      $("sentence").textContent = result.text || "";
+      const also = result.alternatives || [];
+      $("sentence-also").textContent = also.length ? `Did you mean: ${also.join(" · ")}?` : "";
+      $("sentence-also").classList.toggle("hidden", !also.length);
+      showGrid(result.grid || [], result.labels || []);
+      $("sentence-note").textContent = result.language_model === false && (result.grid || []).length
+        ? "English check is off, so the camera's top guess is used."
+        : "Sign words with a short pause after each. Rest for 2 seconds to start a new sentence.";
+    }
+
+    async function pollSentence() {
+      try {
+        const headers = session ? {"X-ASL-Camera": session} : {};
+        const response = await fetch("/asl-api/exercises/sentence", {cache: "no-store", headers});
+        if (response.ok) renderSentence(await response.json());
+      } catch {
+        // The main state poll already reports a stopped server.
+      }
+      setTimeout(pollSentence, 700);
+    }
+
+    $("sentence-clear").addEventListener("click", async () => {
+      const headers = session ? {"X-ASL-Camera": session} : {};
+      await fetch("/asl-api/exercises/sentence/clear", {method: "POST", headers}).catch(() => {});
+      renderSentence({});
+    });
 
     async function poll() {
       try {
@@ -290,6 +356,7 @@
         $("camera").src = "/asl-api/stream";
         poll();
       }
+      pollSentence();
     }).catch(() => showError("Could not reach the sign reader. Reload to try again."));
   </script>
 </body>

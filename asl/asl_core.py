@@ -39,6 +39,9 @@ LANGUAGE_WEIGHT = 0.5  # how much English plausibility counts against camera con
 DECODER_BEAM_WIDTH = 5  # partial sentences kept after each signed word
 DECODER_TIE_MARGIN = 0.7  # log-score gap under which two sentences are both kept
 MAX_DECODE_COLUMNS = 12
+SENTENCE_PAUSE_SECONDS = 2.0  # a gap this long between signs starts a new sentence
+MAX_CONTEXT_SENTENCES = 2  # earlier sentences kept to settle ties like MOTHER/FATHER
+RECENT_ATTEMPTS = 10  # recent movements shown with their raw guesses
 SEQUENCE_FRAMES = 20
 FRAME_FEATURE_COUNT = FEATURE_COUNT + 2  # hand shape, plus the wrist's path
 # Dynamic boundaries and rejection rules are versioned separately from static letters.
@@ -70,8 +73,10 @@ MAX_FRAME_GAP_SECONDS = 0.5
 # Recipe 6: during a movement, the detector often drops a hand or swaps its left/right label
 # for a few frames near the face or chest. Gaps up to this long are filled, not cancelled.
 MAX_TRACKING_BLIP_SECONDS = 0.5
-# After a sign ends, the hand often holds its final shape; don't read that as a letter.
-LETTERS_PAUSE_AFTER_SIGN_SECONDS = 0.6
+# After a sign ends, the hand often holds its final shape or rests before the next word;
+# don't read that as a letter. Matching the sentence pause keeps resting hands between the
+# words of one sentence out of the transcript; fingerspelling resumes once the sentence ends.
+LETTERS_PAUSE_AFTER_SIGN_SECONDS = SENTENCE_PAUSE_SECONDS
 NO_SIGN = "no_sign"
 # Below this size, dividing by the hand's size would only amplify noise.
 MIN_HAND_SIZE = 1e-6
