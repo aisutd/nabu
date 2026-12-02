@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { apiUrl } from '../../api/backend'
 import { aslExerciseApiFor } from '../../api/asl_exercises'
 import type { DraftWord } from '../../api/asl_exercises'
-import { createSigningSession, draftPartName } from '../../data/sentence_signing'
+import { createSigningSession, draftPartName, spellingHint } from '../../data/sentence_signing'
 import type { DraftActivity, SigningProblem, SigningView } from '../../data/sentence_signing'
 import useAslAvailability, { reportAslAvailability } from '../../hooks/use_asl_availability'
 import useAslCamera from '../../hooks/use_asl_camera'
@@ -59,7 +59,7 @@ function WordChip({ word }: { word: DraftWord }) {
 }
 
 export default function SentenceSigning({ exerciseId, prompt, activity = 'sentence', anyOrder = false, onComplete }: Props) {
-  const [view, setView] = useState<SigningView>({ status: 'idle', words: [], problem: null, announcement: '', canVerify: false })
+  const [view, setView] = useState<SigningView>({ status: 'idle', words: [], problem: null, announcement: '', canVerify: false, spelling: null })
   const session = useRef<ReturnType<typeof createSigningSession> | null>(null)
   const tryAgainButton = useRef<HTMLButtonElement>(null)
   const completeHandler = useRef(onComplete)
@@ -179,6 +179,10 @@ export default function SentenceSigning({ exerciseId, prompt, activity = 'senten
 
       {/* Always present, so screen readers hear each change in the count. */}
       <p role="status" className={view.announcement ? 'mt-4 font-bold' : 'sr-only'}>{view.announcement}</p>
+      {/* Fingerspelling only: what the camera read, and the word it was probably meant to be. */}
+      {activity === 'fingerspelling' && spellingHint(view.spelling) && (
+        <p className="mt-2 text-lg font-semibold">{spellingHint(view.spelling)}</p>
+      )}
       {view.problem && <p role="alert" className="mt-3 rounded-lg border border-warning bg-warning/15 p-3 text-sm font-semibold">{problemText(view.problem, activity, fingerspellingWorks)}</p>}
       {view.status === 'incomplete' && <p className="mt-3 text-sm font-semibold">Not yet: {missing.join(' and ')} still {missing.length === 1 ? 'needs' : 'need'} {activity === 'sentence' ? 'a sign' : 'to be recognized'}. Try again with a fresh start.</p>}
 

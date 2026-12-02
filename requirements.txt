@@ -97,3 +97,5 @@ scipy
 torch
 # ASL letter and sign classifiers.
 scikit-learn==1.9.1
+# ASL sentence decoding with the SmolLM2 language model.
+transformers
