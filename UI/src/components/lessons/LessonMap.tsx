@@ -92,12 +92,14 @@ function pinnedHeader() {
   return document.querySelector<HTMLElement>('[data-climb-header]')
 }
 
-type Props = { progress: ProgressMap; recommendedId?: string; rankSound: boolean }
+type Props = { course: SpokenCourse; unfinished?: RankBand; progress: ProgressMap; recommendedId?: string; rankSound: boolean }
 
 export default function LessonMap({ course, unfinished, progress, recommendedId, rankSound }: Props) {
   const systemReducedMotion = useMediaQuery(reducedMotionQuery)
   const reducedMotion = useLearnerPreferences().reducedMotion || systemReducedMotion
-  const layout = climbLayout(bands)
+  const bands = rankedBands[course]
+  const lessonTotal = bands.reduce((sum, band) => sum + band.total, 0)
+  const layout = useMemo(() => climbLayout(bands), [bands])
   const climb = useRef<HTMLDivElement>(null)
   const banner = useRef<HTMLDivElement>(null)
   // How far down the screen the pinned header and banner reach; the climb shows below that.
@@ -118,7 +120,7 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     if (fillOrders.size) saveFillShown([...new Set([...readFillShown(), ...fillOrders.keys()])])
   }, [fillOrders])
 
-  // Use the middle of the visible climb, except near the top, where a short final rank can sit above it.
+  // Use the middle of the visible climb, shifted toward the ends so short ranks stay reachable in tall viewports.
   const updateClimb = useCallback(() => {
     frame.current = 0
     const area = pageArea(climb.current)
@@ -127,8 +129,7 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     // How much of the climb has scrolled up under the pinned header: the page's version of scrollTop.
     const scrolledUnder = Math.max(0, pinned - climb.current.getBoundingClientRect().top)
     const visible = window.innerHeight - pinned
-    const markerOffset = Math.min(visible / 2, scrolledUnder + climbSpacing.padTop)
-    const marker = layout.height - (scrolledUnder + markerOffset)
+    const marker = climbViewportMarker(layout.height, visible, scrolledUnder)
     const { index, within } = tierAt(layout.tiers, marker)
     const blend = reducedMotion ? 0 : Math.round(within * maxBlendPercent)
     const from = kilnNumber(index)
@@ -207,14 +208,6 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     // Only on first show; later scrolling belongs to the learner.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  useEffect(() => {
-    const panel = scroller.current
-    if (!panel) return
-    const observer = new ResizeObserver(updateClimb)
-    observer.observe(panel)
-    return () => observer.disconnect()
-  }, [updateClimb])
 
   // A tap or click anywhere outside the open tile and its card closes the card.
   useEffect(() => {

@@ -194,7 +194,7 @@ function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing
             <p className="mt-1 hidden text-sm text-muted-foreground sm:block">Meet the words, put them together, and make them your own.</p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
-            <CourseSwitch shown="english" opensList />
+            <CourseSwitch shown={course} opensList />
             <div className="flex min-w-0 flex-1 basis-48 gap-2 sm:flex-none sm:basis-auto">
               <input ref={searchBox} aria-label="Search lessons" type="search" placeholder="Search lessons" value={search} onChange={(event) => setSearch(event.target.value)}
                 className="min-h-11 min-w-0 flex-1 rounded-lg border bg-card px-4 py-2 text-sm sm:w-48" />
@@ -208,10 +208,10 @@ function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing
       <p role="status" className={query ? 'text-sm font-semibold text-muted-foreground' : 'sr-only'}>{searchMessage}</p>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2.5fr)_minmax(14rem,1fr)]">
-        <div>{query ? <LessonSearchResults results={results} progress={progress} /> : <LessonMap progress={withPassedLessons(progress, readLedger().claimed)} recommendedId={next?.id} rankSound={rankSound} />}</div>
+        <div>{query ? <LessonSearchResults results={results} progress={climbed} course={course} unfinished={unfinished} /> : <LessonMap progress={climbed} course={course} unfinished={unfinished} recommendedId={next?.id} rankSound={rankSound} />}</div>
         {/* Wide screens: pinned beside the climb, just under the header. Phones: after the climb. */}
         <aside className="grid gap-4 lg:sticky lg:top-[calc(var(--climb-header-h,0px)+0.75rem)]">
-          {!query && <div className="lg:hidden">{next ? <NextLessonCard lesson={next} cursor={nextCursor} refreshing={refreshing} extraAction={jumpButton} /> : <AllCompleteCard />}</div>}
+          {!query && <div className="lg:hidden">{next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} refreshing={refreshing} extraAction={jumpButton} /> : <AllCompleteCard course={course} />}</div>}
           <div className="hidden gap-4 lg:grid">
             {next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} refreshing={refreshing} /> : <AllCompleteCard course={course} />}
             {jumpButton}
