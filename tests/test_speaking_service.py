@@ -58,6 +58,40 @@ class SpeakingServiceTests(unittest.TestCase):
         self.assertEqual(result['checks']['mouth']['status'], 'skipped')
         self.compare.assert_not_called()
 
+    def test_multilingual_speech_uses_requested_language(self):
+        self.check.return_value = ('hola', True)
+        result = self.review(expected_text='hola', language='es').json()
+        self.assertTrue(result['transcription']['match'])
+        self.check.assert_called_once_with(self.audio, 'hola', 'es')
+        self.compare.assert_not_called()
+
+    def test_multilingual_video_does_not_select_an_english_reference(self):
+        self.video()
+        result = self.review(expected_text='june', language='fr').json()
+        self.assertEqual(result['checks']['mouth']['status'], 'skipped')
+        self.check.assert_called_once_with(Path('prepared.wav'), 'june', 'fr')
+        self.compare.assert_not_called()
+
+    def test_unsupported_language_and_lesson_language_override_are_rejected(self):
+        self.assertEqual(self.review(language='xx').status_code, 422)
+        self.assertEqual(self.review(language='de').status_code, 422)
+        self.assertEqual(self.review(exercise_id='say-june', language='es').status_code, 422)
+        self.check.assert_not_called()
+
+    def test_french_and_spanish_lessons_use_server_defined_prompts_and_languages(self):
+        for language, phrase in [('fr', 'Bonjour'), ('es', 'Hola')]:
+            with self.subTest(language=language):
+                self.check.reset_mock()
+                exercise_id = f'{language}-hello'
+                exercise = self.client.get(f'/speaking/exercises/{exercise_id}').json()
+                self.assertEqual(exercise['language'], language)
+                self.assertEqual(exercise['capture'], 'audio')
+                self.check.return_value = (phrase.lower(), True)
+                result = self.review(exercise_id=exercise_id, expected_text='override').json()
+                self.assertEqual(result['expected_text'], phrase)
+                self.assertTrue(result['transcription']['match'])
+                self.check.assert_called_once_with(self.audio, phrase, language)
+
     def test_free_response_does_not_assign_correctness(self):
         result = self.review().json()
         self.assertIsNone(result['transcription']['match'])

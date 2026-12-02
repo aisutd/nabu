@@ -22,7 +22,7 @@ class ShortClipWhisperModel(WhisperModel):
     return super().encode(features)
 
 
-MULTILINGUAL_MODEL = os.environ.get("NABU_WHISPER_MULTILINGUAL_MODEL", "large-v3")
+MULTILINGUAL_MODEL = os.environ.get("NABU_WHISPER_MULTILINGUAL_MODEL", "base")
 WHISPER_DEVICE = os.environ.get("NABU_WHISPER_DEVICE", "cpu")
 
 _model = None
@@ -35,7 +35,7 @@ def _get_model(language=DEFAULT_LANGUAGE, *, local_only=False):
     if language != DEFAULT_LANGUAGE:
       if _multilingual_model is None:
         compute_type = "int8" if WHISPER_DEVICE == "cpu" else "float16"
-        _multilingual_model = WhisperModel(
+        _multilingual_model = ShortClipWhisperModel(
           MULTILINGUAL_MODEL, device=WHISPER_DEVICE, compute_type=compute_type, local_files_only=local_only,
         )
       return _multilingual_model
@@ -49,10 +49,10 @@ def _get_model(language=DEFAULT_LANGUAGE, *, local_only=False):
         _model = ShortClipWhisperModel("small.en", **options)
     return _model
 
-def warm_speech_model():
+def warm_speech_model(language=DEFAULT_LANGUAGE):
   # Preload only installed weights. A review can download missing weights.
   try:
-    _get_model(local_only=True)
+    _get_model(language, local_only=True)
   except (OSError, RuntimeError, LocalEntryNotFoundError):
     pass
 
@@ -100,22 +100,19 @@ def transcribe(wav_path, language=DEFAULT_LANGUAGE):
 def check(wav_path, label, language=DEFAULT_LANGUAGE):
   info = language_info(language)
   audio = _load_wav(wav_path)
-  if len(audio) <= 5 * 16000:
-    # The review only needs text. Decode once so uncertain audio cannot trigger
-    # repeated sampling or word-by-word alignment.
-    segments, _ = _get_model(info.code).transcribe(
-      audio,
-      language=info.whisper_code,
-      vad_filter=True,
-      without_timestamps=True,
-      condition_on_previous_text=False,
-      beam_size=1,
-      temperature=0.0,
-      max_new_tokens=32,
-    )
-    words = (_normalize_word(word, info.code) for segment in segments for word in segment.text.split())
-  else:
-    words = (word["word"] for word in _transcribe_words(audio, info))
+  # Review only needs text. Skip word-level alignment even for long takes.
+  short = len(audio) <= 5 * 16000
+  segments, _ = _get_model(info.code).transcribe(
+    audio,
+    language=info.whisper_code,
+    vad_filter=True,
+    without_timestamps=True,
+    condition_on_previous_text=False,
+    beam_size=1 if short else 5,
+    temperature=0.0 if short else (0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+    max_new_tokens=32 if short else None,
+  )
+  words = (_normalize_word(word, info.code) for segment in segments for word in segment.text.split())
   if info.code == DEFAULT_LANGUAGE:
     heard = " ".join(words)
     return heard, heard == label.strip().lower()

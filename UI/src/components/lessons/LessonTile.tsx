@@ -1,6 +1,5 @@
 import type { CSSProperties, KeyboardEvent } from 'react'
 import type { LessonProgress } from '../../data/lesson_progress'
-import { lessonHref } from '../../data/learner_dashboard'
 import { lessonTileId, tileStatus } from '../../data/lesson_map'
 import type { ClimbTile, TileStatus } from '../../data/lesson_map'
 import NabuPortrait from '../learner/NabuPortrait'
@@ -17,6 +16,7 @@ function progressNote(status: TileStatus) {
 
 type Props = {
   tile: ClimbTile
+  href: string
   progress?: LessonProgress
   current: boolean
   lockedBy?: string
@@ -28,7 +28,7 @@ type Props = {
   fillOrder?: number
 }
 
-export default function LessonTile({ tile, progress, current, lockedBy, open, onOpen, onLeave, onClose, fillOrder }: Props) {
+export default function LessonTile({ tile, href, progress, current, lockedBy, open, onOpen, onLeave, onClose, fillOrder }: Props) {
   const { lesson, unit, position } = tile.item
   const status = tileStatus(lesson, progress)
   const tileId = lessonTileId(lesson.id)
@@ -82,7 +82,7 @@ export default function LessonTile({ tile, progress, current, lockedBy, open, on
           <p className="mt-0.5 text-sm text-muted-foreground">{lesson.category} · {lesson.duration}</p>
           {lockedBy ? <p className="mt-2 text-xs font-bold">Complete {lockedBy} to unlock this rank.</p> : <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-extrabold">{progressNote(status)}</span>
-            <a href={lessonHref(lesson.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+            <a href={href} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
               {actionWords[status.kind]}<span className="sr-only"> lesson {position}: {lesson.title}</span>
             </a>
           </div>}

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { lessons, unitWords } from '../../data/lessons'
+import { unitWords } from '../../data/lessons'
 import type { Lesson } from '../../data/lessons'
 import type { ProgressMap } from '../../data/lesson_progress'
-import { learningDashboard, lessonHref } from '../../data/learner_dashboard'
-import { lessonTileId, searchLessons, withPassedLessons } from '../../data/lesson_map'
+import { learningDashboard } from '../../data/learner_dashboard'
+import { firstUnfinishedRank, lessonTileId, searchLessons, withPassedLessons } from '../../data/lesson_map'
+import { courseLessonHref, courseLessons, courseNames, parseLessonRoute } from '../../data/courses'
+import type { SpokenCourse } from '../../data/courses'
+import { courseClaims, nextRankedLesson, rankedBands } from '../../data/course_ranks'
+import { dayKey } from '../../data/pronunciation_progress'
 import { readLedger } from '../../data/clay'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
 import useTimeAway from '../../hooks/use_time_away'
@@ -54,18 +58,18 @@ function focusLessonTile(lessonId: string, smooth: boolean) {
 function rememberClickedLesson(event: MouseEvent<HTMLDivElement>) {
   const link = (event.target as Element).closest(`a[href^="${lessonLinkPrefix}"]`)
   const href = link?.getAttribute('href')
-  if (href) rememberReturnLesson(href.slice(lessonLinkPrefix.length))
+  if (href) rememberReturnLesson(parseLessonRoute(href.slice(lessonLinkPrefix.length)).lessonId)
 }
 
 function systemPrefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-type NextLessonProps = { lesson: Lesson; cursor: number; refreshing: boolean; extraAction?: ReactNode }
+type NextLessonProps = { course: SpokenCourse; lesson: Lesson; cursor: number; refreshing: boolean; extraAction?: ReactNode }
 
 // Kiln colour is only the top band and border; every word sits on the card surface,
 // because the kiln tones are too weak behind text.
-function NextLessonCard({ lesson, cursor, refreshing, extraAction }: NextLessonProps) {
+function NextLessonCard({ course, lesson, cursor, refreshing, extraAction }: NextLessonProps) {
   const label = refreshing ? 'Refresh to mend the tablet' : cursor ? 'Continue' : 'Next lesson'
   const detail = refreshing ? 'Finish it again to mend your tablet.'
     : cursor ? `${cursor} of ${lesson.questions.length} questions done` : lesson.duration
@@ -78,7 +82,7 @@ function NextLessonCard({ lesson, cursor, refreshing, extraAction }: NextLessonP
         <h2 className="mt-1 font-heading text-xl leading-tight font-semibold">{lesson.title}</h2>
         <p className="mt-1 text-sm font-semibold text-muted-foreground">{detail}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <a href={lessonHref(lesson.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
+          <a href={courseLessonHref(course, lesson.id)} className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
             {action}<span className="sr-only">: {lesson.title}</span>
           </a>
           {extraAction}
@@ -88,30 +92,58 @@ function NextLessonCard({ lesson, cursor, refreshing, extraAction }: NextLessonP
   )
 }
 
-function AllCompleteCard() {
+function AllCompleteCard({ course }: { course: SpokenCourse }) {
   return (
     <section aria-label="All lessons complete" className="rounded-xl border bg-card p-5 shadow-card">
       <p className="text-xs font-extrabold tracking-wider text-muted-foreground uppercase">Every lesson complete</p>
-      <h2 className="mt-2 text-2xl font-semibold">You’ve finished English for now</h2>
+      <h2 className="mt-2 text-2xl font-semibold">You’ve finished {courseNames[course]} for now</h2>
       <p className="mt-2 text-sm text-muted-foreground">Revisit any lesson to keep your words fresh.</p>
-      <a href={lessonHref(lessons[0].id)} className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">Review a lesson</a>
+      <a href={courseLessonHref(course, courseLessons(course)[0].id)} className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-action px-4 py-2 font-extrabold text-action-foreground focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">Review a lesson</a>
     </section>
   )
 }
 
-export default function LessonHub({ progress }: { progress: ProgressMap }) {
+function EnglishLessonHub({ progress }: { progress: ProgressMap }) {
+  const { next, refreshLessons } = useTimeAway(progress)
+  const { completedThisWeek } = learningDashboard(progress)
+  return <RankedLessonHub course="english" progress={progress} next={next} completedThisWeek={completedThisWeek}
+    refreshing={next !== undefined && refreshLessons.some((lesson) => lesson.id === next.id)} />
+}
+
+export default function LessonHub({ course, progress }: { course: SpokenCourse; progress: ProgressMap }) {
+  if (course === 'english') return <EnglishLessonHub progress={progress} />
+  const today = new Date()
+  const weekStart = new Date(today)
+  weekStart.setDate(weekStart.getDate() - (weekStart.getDay() + 6) % 7)
+  const start = dayKey(weekStart)
+  const end = dayKey(today)
+  const completedThisWeek = Object.values(progress).filter((run) => {
+    const timestamp = run.attempts.at(-1)?.createdAt
+    if (!run.completed || !timestamp) return false
+    const day = dayKey(new Date(timestamp))
+    return day >= start && day <= end
+  }).length
+  return <RankedLessonHub course={course} progress={progress}
+    next={nextRankedLesson(course, progress, readLedger().claimed)} completedThisWeek={completedThisWeek} refreshing={false} />
+}
+
+function RankedLessonHub({ course, progress, next, completedThisWeek, refreshing }: {
+  course: SpokenCourse; progress: ProgressMap; next?: Lesson; completedThisWeek: number; refreshing: boolean
+}) {
   const [search, setSearch] = useState('')
   const [rankSound, setRankSound] = useState(readRankSound)
   const searchBox = useRef<HTMLInputElement>(null)
   const { reducedMotion } = useLearnerPreferences()
-  const { completedThisWeek } = learningDashboard(progress)
-  // Lessons to refresh after time away come before the usual next lesson.
-  const { next, refreshLessons } = useTimeAway(progress)
-  const refreshing = next !== undefined && refreshLessons.some((lesson) => lesson.id === next.id)
+  const bands = rankedBands[course]
+  const claimed = courseClaims(course, readLedger().claimed)
+  const unfinished = firstUnfinishedRank(progress, claimed, bands)
+  const climbed = withPassedLessons(progress, claimed, bands)
+  const vocabulary = course === 'english' ? unitWords : courseLessons(course)
+    .flatMap(({ questions }) => questions.flatMap((question) => question.kind === 'speaking' ? [question.word] : []))
   // A finished lesson being refreshed starts over, so it shouldn't say "Resume".
   const nextCursor = next && !refreshing ? progress[next.id]?.cursor ?? 0 : 0
   const query = search.trim()
-  const results = searchLessons(query)
+  const results = searchLessons(query, bands)
 
   // App scrolls to the top in its own hashchange listener, which can run after this
   // effect; waiting one turn lets the restored spot win. (A timer, not an animation
@@ -141,7 +173,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
 
   const searchMessage = !query ? '' : results.length
     ? `${results.length} ${results.length === 1 ? 'lesson matches' : 'lessons match'} “${query}”`
-    : `No lessons match “${query}”. Try a unit or skill, like “café” or “handwriting”.`
+    : `No lessons match “${query}”. Try a unit or skill, like “café” or “pronunciation”.`
   const jumpButton = next && !query && (
     <button type="button" onClick={jumpToCurrentLesson}
       className="min-h-11 rounded-lg border bg-card px-4 py-2 text-sm font-bold hover:bg-secondary focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-action">
@@ -181,7 +213,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
         <aside className="grid gap-4 lg:sticky lg:top-[calc(var(--climb-header-h,0px)+0.75rem)]">
           {!query && <div className="lg:hidden">{next ? <NextLessonCard lesson={next} cursor={nextCursor} refreshing={refreshing} extraAction={jumpButton} /> : <AllCompleteCard />}</div>}
           <div className="hidden gap-4 lg:grid">
-            {next ? <NextLessonCard lesson={next} cursor={nextCursor} refreshing={refreshing} /> : <AllCompleteCard />}
+            {next ? <NextLessonCard course={course} lesson={next} cursor={nextCursor} refreshing={refreshing} /> : <AllCompleteCard course={course} />}
             {jumpButton}
             <NabuPortrait className="relative mx-auto size-32" />
           </div>
@@ -204,7 +236,7 @@ export default function LessonHub({ progress }: { progress: ProgressMap }) {
       {/* On a card, because the page behind it takes the climb's kiln colours. */}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-4 shadow-card" aria-label="Unit vocabulary">
         <span className="mr-1 text-sm font-bold text-muted-foreground">Your words</span>
-        {unitWords.map((word) => <span key={word} className="rounded-full border bg-card px-3 py-1 text-sm">{word}</span>)}
+        {vocabulary.map((word) => <span key={word} className="rounded-full border bg-card px-3 py-1 text-sm">{word}</span>)}
       </div>
     </div>
   )

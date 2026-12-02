@@ -189,9 +189,9 @@ See the [speaking integration guide](UI/src/components/speaking/README.md) for a
 | `GET /languages` | Transcription support and mouth model availability by language. |
 | `GET /models/mouth`, `GET /media/...` | Model metadata and generated media. |
 
-The standalone transcription, comparison, practice review, and model metadata routes accept a `language` query parameter and default to English. The shared speaking lessons and Pronunciation tab use English. Non-English transcription uses `NABU_WHISPER_MULTILINGUAL_MODEL` (default `large-v3`), which may download weights on first use.
+The standalone transcription, comparison, practice review, and model metadata routes accept a `language` query parameter and default to English. The Pronunciation tab uses the backend's language list. In any of the three practice languages, translate a word or phrase, listen, then record a microphone take. Source language is detected automatically and can be chosen manually for ambiguous text. Detection and translation use supported desktop browser APIs, which can download a language pack on first use. The word index collects translated prompts and retains practiced prompts in the current browser. The studio supports English, Spanish, and French as practice targets. English provides video references, and Spanish and French have audio practice, pronunciation lessons for greetings, and the same seven-rank lesson map as English. Non-English transcription uses `NABU_WHISPER_MULTILINGUAL_MODEL` (default `base` for faster practice reviews), which may download weights on first use.
 
-The backend requires 1,000 training clips per language for multilingual mouth models by default. Set `NABU_MIN_LANGUAGE_TRAIN_CLIPS=400` before starting the backend to enable the bundled experimental German, Japanese, and Chinese models. Check `GET /languages` to see which models the running backend will serve.
+The backend requires 400 training clips per language for multilingual mouth models by default. The backend exposes English, Spanish, and French for speech transcription and mouth-model comparisons. Set `NABU_MIN_LANGUAGE_TRAIN_CLIPS` before startup to override the threshold, and check `GET /languages` for the running backend's capabilities.
 
 Use `/docs` for the exact fields and response shapes.
 
