@@ -23,7 +23,25 @@ function startProblem(status: number | 'network'): SigningProblem {
   return 'unavailable'
 }
 
-export type SigningView = { status: SigningStatus; words: DraftWord[]; problem: SigningProblem | null; announcement: string; canVerify: boolean }
+// For fingerspelling: what the camera read, and the prompted word when the reading is close
+// but not exact (a U read as R). The backend accepts a close spelling on Verify.
+export type SpellingSuggestion = { primary: string; didYouMean: string | null }
+
+export type SigningView = { status: SigningStatus; words: DraftWord[]; problem: SigningProblem | null; announcement: string; canVerify: boolean; spelling: SpellingSuggestion | null }
+
+// Older servers send no spelling field, and a malformed one is ignored rather than shown.
+export function readSpelling(value: unknown): SpellingSuggestion | null {
+  const spelling = value as { primary?: unknown; did_you_mean?: unknown } | null
+  if (!spelling || typeof spelling.primary !== 'string') return null
+  const didYouMean = typeof spelling.did_you_mean === 'string' && spelling.did_you_mean.trim() ? spelling.did_you_mean : null
+  return { primary: spelling.primary, didYouMean }
+}
+
+export function spellingHint(spelling: SpellingSuggestion | null): string {
+  if (!spelling || !spelling.primary) return ''
+  if (spelling.didYouMean) return `We read ${spelling.primary}. Did you mean ${spelling.didYouMean}?`
+  return `We read ${spelling.primary}.`
+}
 
 export type SigningApi = {
   start: (exerciseId: string, sessionId: string) => Promise<DraftResult>
@@ -72,14 +90,14 @@ const blockingProblems: SigningProblem[] = ['camera', 'connection']
 
 export function createSigningSession(deps: Deps) {
   const { exerciseId, api, newId, wait, onChange, onComplete, activity = 'sentence' } = deps
-  let view: SigningView = { status: 'idle', words: [], problem: null, announcement: '', canVerify: false }
+  let view: SigningView = { status: 'idle', words: [], problem: null, announcement: '', canVerify: false, spelling: null }
   let sessionId: string | null = null
   // Every start or stop bumps this; replies that belong to an older one are ignored.
   let generation = 0
   let cancelPoll: (() => void) | null = null
   let pollFailures = 0
 
-  function set(change: Partial<Pick<SigningView, 'status' | 'words' | 'problem'>>) {
+  function set(change: Partial<Pick<SigningView, 'status' | 'words' | 'problem' | 'spelling'>>) {
     const next = { ...view, ...change }
     next.announcement = recognizedMessage(next.words, draftPartName(next.words, activity))
     next.canVerify = next.status === 'signing' && sessionId !== null && !(next.problem && blockingProblems.includes(next.problem))
@@ -100,11 +118,12 @@ export function createSigningSession(deps: Deps) {
   function finish(draft: Draft) {
     clearPoll()
     const words = byIndex(draft.words)
+    const spelling = readSpelling(draft.spelling)
     if (draft.result === 'complete') {
-      set({ status: 'complete', words, problem: null })
+      set({ status: 'complete', words, problem: null, spelling })
       onComplete(words)
     } else {
-      set({ status: 'incomplete', words, problem: null })
+      set({ status: 'incomplete', words, problem: null, spelling })
     }
   }
 
@@ -119,7 +138,7 @@ export function createSigningSession(deps: Deps) {
   function applyDraft(draft: Draft) {
     if (draft.phase === 'submitted' && draft.result) { finish(draft); return }
     const problem: SigningProblem | null = draft.capture_error ? 'camera' : view.problem === 'submit-lost' ? 'submit-lost' : null
-    set({ status: 'signing', words: byIndex(draft.words), problem })
+    set({ status: 'signing', words: byIndex(draft.words), problem, spelling: readSpelling(draft.spelling) })
   }
 
   async function poll(owner: number) {
@@ -145,7 +164,7 @@ export function createSigningSession(deps: Deps) {
     clearPoll()
     pollFailures = 0
     sessionId = newId()
-    set({ status: 'starting', words: [], problem: null })
+    set({ status: 'starting', words: [], problem: null, spelling: null })
     let reply = await api.start(exerciseId, sessionId)
     if (owner !== generation) return
     // A network retry reuses the same ID, so the backend can't open two drafts.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { apiUrl } from '../../api/backend'
 import { cameraHeaders } from '../../api/asl_camera'
 import BrowserCameraPreview from '../../components/lessons/BrowserCameraPreview'
+import LiveSentenceCard from '../../components/lessons/LiveSentenceCard'
 import useAslCamera from '../../hooks/use_asl_camera'
 
 type Prediction = { label: string; chance: number }
@@ -216,6 +217,7 @@ export default function ASLPage() {
               </p>
             </section>
           )}
+          {connected && state?.signs_enabled && <LiveSentenceCard capability={browser ? camera.capability : null} />}
         </div>
       </div>
     </div>

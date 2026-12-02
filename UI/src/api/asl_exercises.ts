@@ -12,6 +12,8 @@ export type Draft = {
   words: DraftWord[]
   result: 'complete' | 'incomplete' | null
   capture_error: string | null
+  // Fingerspelling drafts only: { primary, did_you_mean }. Read with readSpelling.
+  spelling?: unknown
 }
 // "network" means no answer at all (service off, connection dropped, or timed out).
 export type DraftResult = { ok: true; draft: Draft } | { ok: false; status: number | 'network' }
@@ -62,6 +64,29 @@ export function aslExerciseApiFor(capability: string | null) {
 }
 
 export const aslExerciseApi = aslExerciseApiFor(null)
+
+// The live sentence being signed. Returns null when the service didn't answer with one.
+export async function fetchLiveSentence(capability: string | null): Promise<unknown | null> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), requestTimeoutMs)
+  try {
+    const response = await fetch(apiUrl('/asl-api/exercises/sentence'), { headers: cameraHeaders(capability), signal: controller.signal, cache: 'no-store' })
+    return response.ok ? await response.json() : null
+  } catch {
+    return null
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+export async function clearLiveSentence(capability: string | null): Promise<boolean> {
+  try {
+    const response = await fetch(apiUrl('/asl-api/exercises/sentence/clear'), { method: 'POST', headers: cameraHeaders(capability) })
+    return response.ok
+  } catch {
+    return false
+  }
+}
 
 // The exercise catalog. "answered" means the server replied (with the raw body, or null when
 // it refused or sent something that isn't JSON); "network" means no reply at all. Checking the
