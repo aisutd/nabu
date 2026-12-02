@@ -61,7 +61,11 @@ class WordExercise:
             return
         if result.status != "recognized" and result.reason != "ambiguous_prediction":
             return
-        column = visual_column(result.candidates)
+        candidates = result.candidates
+        # An isolated prompt supplies no sentence context to override a recognized word.
+        if len(self.targets) == 1 and result.status == "recognized":
+            candidates = tuple(entry for entry in candidates if entry[0] == result.label)
+        column = visual_column(candidates)
         columns = [*self.columns, column]
         # Ignore a wrong attempt so the learner can retry the first missing sign.
         readings = PRACTICE[self.exercise_id].readings
