@@ -79,10 +79,12 @@
   --size-tile: 3.5rem;
   --size-tile-current: 4.5rem;
   --size-lesson-card: 16rem;
-  /* The climb scrolls in its own panel so the banner can stay pinned; it never gets too short to use. */
-  --climb-height: max(26rem, calc(100dvh - 12rem));
   --motion-fast: 150ms;
   --motion-banner: 380ms;
+  /* Ranks 6 and 7 are dark kiln brown, so the cards on them turn a warmer cream. Body text
+     on both keeps 11.5:1 or more, muted text 5:1, jam text 4.8:1. */
+  --card-warm: oklch(0.955 0.032 80);
+  --secondary-warm: oklch(0.93 0.042 79);
   /* Jumping ahead: each passed tile fills up, one after another from the bottom. */
   --motion-tile-fill: 700ms;
   --motion-tile-fill-step: 180ms;
@@ -845,6 +847,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .clay-gain { animation: none; }
+}
+
+/* Set by the lesson map on ranks 6 and 7. Only inside <main>, so the sidebar never changes. */
+main[data-climb-warm] {
+  --card: var(--card-warm);
+  --popover: var(--card-warm);
+  --secondary: var(--secondary-warm);
+  --muted: var(--secondary-warm);
 }
 
 /* --fill-order is set per tile (0 = lowest), so the fill rises up the climb in turn. It's
