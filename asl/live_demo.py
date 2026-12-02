@@ -16,12 +16,14 @@ from .asl_core import (
     check_sign_bundle,
     make_video_detector,
 )
+from .sentence_decoder import SentenceBuilder
 from .word_exercises import WordExercises
 
 BASE_DIR = Path(__file__).resolve().parent
 PAGE = BASE_DIR / "demo_web" / "index.html"
 LETTER_MODEL = BASE_DIR / "asl_static_model.p"
 SIGN_MODEL = BASE_DIR / "asl_sign_model.p"
+LOCAL_SIGN_MODEL = BASE_DIR / "asl_sign_model_local.p"
 JPEG_QUALITY = 75
 STREAM_FRAME_SECONDS = 1 / 30
 DOT_COLOR = (59, 72, 217)  # the page's jam red, in OpenCV's blue-green-red order
@@ -58,6 +60,7 @@ class LiveDemo:
     def __init__(self, recognizer, model_error=None):
         self.recognizer = recognizer
         self.exercises = WordExercises()
+        self.sentence = SentenceBuilder()
         self.lock = threading.Lock()
         self.jpeg = None
         self.error = None
@@ -120,7 +123,9 @@ class LiveDemo:
 
     def observe(self, landmarks, width, height, jpeg=None):
         with self.lock:
-            self.recognizer.update(landmarks, width, height, time.monotonic())
+            now = time.monotonic()
+            self.recognizer.update(landmarks, width, height, now)
+            self.sentence.observe(getattr(self.recognizer, "last_attempt", None), now)
             if self.exercises.active is not None:
                 self.exercises.observe(self.recognizer.last_attempt)
                 if self.exercises.active and self.exercises.active.spelling:
@@ -163,13 +168,24 @@ class LiveDemo:
         return True
 
 
+def chosen_sign_model():
+    """A machine's own model wins over the shared one.
+
+    Models trained on licensed datasets must not be shared, so they stay in an ignored
+    local file instead of replacing the committed model.
+    """
+    return LOCAL_SIGN_MODEL if LOCAL_SIGN_MODEL.exists() else SIGN_MODEL
+
+
 def create_demo():
     letter_bundle = load_bundle(LETTER_MODEL, check_model_bundle)
     sign_bundle = None
     model_error = None
-    if SIGN_MODEL.exists():
+    sign_model = chosen_sign_model()
+    if sign_model.exists():
         try:
-            sign_bundle = load_bundle(SIGN_MODEL, check_sign_bundle)
+            sign_bundle = load_bundle(sign_model, check_sign_bundle)
+            print(f"Sign model: {sign_model.name} ({len(sign_bundle.get('labels', ()))} labels)")
         except Exception as problem:
             model_error = f"Dynamic recognition unavailable: {problem}"
     else:

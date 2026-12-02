@@ -12,7 +12,7 @@ from .asl_core import MAX_DECODE_COLUMNS
 from .browser_camera import frame_missing, request_demo
 from .practice_bank import course_catalog
 from .practice_decoder import visual_column
-from .sentence_decoder import decode_sentence, load_language_model
+from .sentence_decoder import decode_live_sentence, decode_sentence, load_language_model
 from .word_exercises import ExerciseError
 
 router = APIRouter(prefix="/asl-api/exercises", tags=["ASL"])
@@ -87,18 +87,44 @@ def start(body: StartExercise, request: Request):
         return response(demo, state)
 
 
-@router.post("/decode")
-def decode(body: DecodeRequest, request: Request):
-    """Pick the most sensible sentence from ranked sign candidates; ties keep every reading."""
+def language_model(request):
     language = getattr(request.app.state, "asl_language", None)
     if language is None:
         language = load_language_model()
         request.app.state.asl_language = language
+    return language
+
+
+@router.post("/decode")
+def decode(body: DecodeRequest, request: Request):
+    """Pick the most sensible sentence from ranked sign candidates; ties keep every reading."""
+    language = language_model(request)
     columns = [visual_column((c.label, c.score) for c in column) for column in body.columns]
     context = [sentence[:MAX_CONTEXT_CHARACTERS] for sentence in body.previous_sentences]
     with language_lock:
         result = decode_sentence(columns, language, context)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/sentence")
+def live_sentence(request: Request):
+    """The sentence signed live so far, decoded; a 2-second pause starts the next one."""
+    language = language_model(request)
+    with locked_demo(request) as demo:
+        columns, previous = demo.sentence.snapshot()
+        recent = demo.sentence.recent_attempts()
+    # Decode outside the camera lock so the video keeps running.
+    with language_lock:
+        result = decode_live_sentence(columns, previous, language)
+    return JSONResponse({**result, "recent_attempts": recent},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/sentence/clear")
+def clear_sentence(request: Request):
+    with locked_demo(request) as demo:
+        demo.sentence.clear()
+    return {"ok": True}
 
 
 @router.get("")

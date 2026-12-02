@@ -140,10 +140,14 @@ def test_model_exception_leaves_letters_usable_and_reports_internal_failure():
     bundle = sign_bundle("hello")
     bundle["model"] = BrokenModel()
     recognizer = HybridRecognizer(letter_bundle(), bundle)
+    resting_after_sign = still(40, x=300.0 + 15 * 19)
     run(recognizer, rest_sign_rest())
     assert recognizer.last_attempt.recognition.status == "model_error"
     assert recognizer.dynamic_error == "test classifier failure"
     assert "HELLO" not in recognizer.transcript.text
+    # A rest shorter than the sentence pause is a gap between words, not a letter.
+    assert recognizer.state["letter"] is None
+    run(recognizer, resting_after_sign, start=90 / FPS)
     assert recognizer.state["letter"] == "A"
 
 

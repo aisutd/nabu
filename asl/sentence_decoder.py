@@ -6,10 +6,24 @@ confidence plus how plausible its words are as English. Sentences that stay too 
 call are all returned, rather than guessing between equally sensible readings.
 """
 
+from collections import deque
 from dataclasses import dataclass
 from math import log
 
-from .asl_core import DECODER_BEAM_WIDTH, DECODER_TIE_MARGIN, LANGUAGE_MODEL_NAME, LANGUAGE_WEIGHT
+from .asl_core import (
+    DECODER_BEAM_WIDTH,
+    DECODER_TIE_MARGIN,
+    LANGUAGE_MODEL_NAME,
+    LANGUAGE_WEIGHT,
+    MAX_CONTEXT_SENTENCES,
+    MAX_DECODE_COLUMNS,
+    RECENT_ATTEMPTS,
+    SENTENCE_PAUSE_SECONDS,
+)
+from .practice_decoder import visual_column
+
+# Attempts that carry ranked guesses; invalid movements (hand lost, too short) carry none.
+DECODABLE_STATUSES = ("recognized", "uncertain")
 
 
 def sentence_text(labels):
@@ -150,3 +164,78 @@ def decode_sentence(columns, language, previous_sentences=()):
         "ambiguous": len(kept) > 1,
         "language_model": language.available,
     }
+
+
+class SentenceBuilder:
+    """Collect each completed live sign's top guesses into the sentence being signed.
+
+    Decoding is left to the request that asks for it, because running the language model
+    inside the camera loop would freeze the video. A long pause starts a new sentence.
+    """
+
+    def __init__(self):
+        self.columns = []
+        self.previous = deque(maxlen=MAX_CONTEXT_SENTENCES)
+        self.last_attempt_id = 0
+        self.last_sign_at = None
+        # Every recent movement with its raw guesses, including ones too unsure to use,
+        # so a signer can see whether the right word was close.
+        self.recent = deque(maxlen=RECENT_ATTEMPTS)
+
+    def observe(self, attempt, now):
+        if attempt is None or attempt.attempt_id <= self.last_attempt_id:
+            return
+        self.last_attempt_id = attempt.attempt_id
+        result = attempt.recognition
+        self.recent.append(attempt_summary(attempt))
+        if result.status not in DECODABLE_STATUSES:
+            return
+        column = visual_column(result.candidates)
+        if not column:
+            return
+        paused = self.last_sign_at is not None and now - self.last_sign_at > SENTENCE_PAUSE_SECONDS
+        if paused or len(self.columns) >= MAX_DECODE_COLUMNS:
+            self.finish()
+        self.columns.append(column)
+        self.last_sign_at = now
+
+    def finish(self):
+        if self.columns:
+            self.previous.append(self.columns)
+        self.columns = []
+
+    def clear(self):
+        self.columns = []
+        self.previous.clear()
+        self.recent.clear()
+        self.last_sign_at = None
+
+    def snapshot(self):
+        """Copies, so a request can decode after releasing the camera lock."""
+        return [dict(c) for c in self.columns], [[dict(c) for c in s] for s in self.previous]
+
+    def recent_attempts(self):
+        return list(self.recent)
+
+
+def attempt_summary(attempt):
+    result = attempt.recognition
+    return {
+        "attempt": attempt.attempt_id, "status": result.status, "reason": result.reason,
+        "guesses": [{"label": label, "score": round(float(score), 3)}
+                    for label, score in (result.candidates or ())],
+    }
+
+
+def ranked_grid(columns):
+    """Each signed word's usable guesses, best first: the grid the decoder chose from."""
+    return [[{"label": label, "score": round(score, 3)}
+             for label, score in sorted(column.items(), key=lambda item: -item[1])]
+            for column in columns]
+
+
+def decode_live_sentence(columns, previous, language):
+    """Decode the current sentence, using the earlier sentences' best readings as context."""
+    context = [decode_sentence(earlier, language)["text"] for earlier in previous]
+    result = decode_sentence(columns, language, context)
+    return {**result, "previous_sentences": context, "grid": ranked_grid(columns)}

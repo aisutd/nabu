@@ -122,3 +122,45 @@ def test_decode_route_returns_the_sentence_and_its_alternatives():
     assert answer["text"] == "My mother drink apple juice"
     bad = {"columns": [[{"label": "../x", "score": 1}]]}
     assert client.post("/asl-api/exercises/decode", json=bad).status_code == 422
+
+
+def attempt(attempt_id, *candidates, status="uncertain"):
+    from asl.asl_core import CompletedAttempt, SignResult
+
+    top, score = candidates[0]
+    return CompletedAttempt(attempt_id, SignResult(status, top, score, None, candidates))
+
+
+def test_live_signs_build_a_sentence_and_a_long_pause_starts_the_next():
+    from asl.sentence_decoder import SentenceBuilder, decode_live_sentence
+
+    builder = SentenceBuilder()
+    builder.observe(attempt(1, ("he", .9)), now=0.0)
+    builder.observe(attempt(2, ("tired", .9)), now=1.0)
+    builder.observe(attempt(3, ("my", .95)), now=5.0)  # after a pause: a new sentence
+    builder.observe(attempt(3, ("my", .95)), now=5.1)  # the same attempt is counted once
+    builder.observe(attempt(4, ("no_sign", .9)), now=5.5)  # not a sign
+    builder.observe(attempt(5, ("x", .9), status="invalid"), now=5.6)
+    for index, column in enumerate(PARENT_GRID[1:], 6):
+        builder.observe(attempt(index, *column.items()), now=6.0 + index / 10)
+    columns, previous = builder.snapshot()
+    assert len(columns) == 5 and len(previous) == 1
+    result = decode_live_sentence(columns, previous, PairLanguageModel())
+    assert result["previous_sentences"] == ["He tired"]
+    assert result["text"] == "My father drink apple juice"
+    builder.clear()
+    assert builder.snapshot() == ([], [])
+
+
+def test_recent_attempts_keep_raw_guesses_even_when_unusable():
+    from asl.sentence_decoder import SentenceBuilder, decode_live_sentence
+
+    builder = SentenceBuilder()
+    builder.observe(attempt(1, ("onion", .4), ("apple", .35), ("sour", .25)), now=0.0)
+    builder.observe(attempt(2, ("hello", .9), status="invalid"), now=1.0)
+    recent = builder.recent_attempts()
+    assert [a["attempt"] for a in recent] == [1, 2]
+    assert recent[0]["guesses"][1] == {"label": "apple", "score": .35}
+    columns, previous = builder.snapshot()
+    grid = decode_live_sentence(columns, previous, NoLanguageModel())["grid"]
+    assert [g["label"] for g in grid[0]] == ["onion", "apple", "sour"]

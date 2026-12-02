@@ -217,11 +217,22 @@ def test_bad_sign_bundle_preserves_static_recognizer(tmp_path, monkeypatch, prob
 
 def test_missing_sign_bundle_preserves_normal_static_only_mode(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(live_demo, "SIGN_MODEL", tmp_path / "missing.p")
+    monkeypatch.setattr(live_demo, "LOCAL_SIGN_MODEL", tmp_path / "missing_local.p")
     monkeypatch.setattr(live_demo, "load_bundle", lambda path, check: {})
     result = live_demo.create_demo()
     assert result.recognizer.sign_bundle is None
     assert result.snapshot()["error"] is None
     assert "only letters" in capsys.readouterr().out
+
+
+def test_a_local_sign_model_is_preferred_over_the_shared_one(tmp_path, monkeypatch):
+    shared, local = tmp_path / "shared.p", tmp_path / "local.p"
+    shared.touch()
+    monkeypatch.setattr(live_demo, "SIGN_MODEL", shared)
+    monkeypatch.setattr(live_demo, "LOCAL_SIGN_MODEL", local)
+    assert live_demo.chosen_sign_model() == shared
+    local.touch()
+    assert live_demo.chosen_sign_model() == local
 
 
 def test_static_bundle_failure_still_reaches_unified_backend(monkeypatch):
