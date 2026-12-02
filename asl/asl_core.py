@@ -25,7 +25,20 @@ VOTE_WINDOW = 7
 MIN_VOTES = 4
 
 # Moving signs. "no_sign" covers moves that aren't words, like changing between letters.
-DYNAMIC_SIGNS = ["hello", "thank_you", "yes", "no", "no_sign", "happy", "birthday", "more"]
+DYNAMIC_SIGNS = [
+    "hello", "thank_you", "yes", "no", "no_sign", "happy", "birthday", "more",
+    # Sentence vocabulary, chosen so short demo sentences can be signed. MOTHER/FATHER and
+    # APPLE/ONION differ mainly by where on the face they are signed.
+    "my", "you", "me", "mother", "father", "drink", "eat", "want", "like",
+    "water", "milk", "juice", "apple", "onion", "sour", "please", "good", "name",
+]
+
+# Sentence decoding: the language model breaks ties between visually similar signs.
+LANGUAGE_MODEL_NAME = "HuggingFaceTB/SmolLM2-135M"
+LANGUAGE_WEIGHT = 0.5  # how much English plausibility counts against camera confidence
+DECODER_BEAM_WIDTH = 5  # partial sentences kept after each signed word
+DECODER_TIE_MARGIN = 0.7  # log-score gap under which two sentences are both kept
+MAX_DECODE_COLUMNS = 12
 SEQUENCE_FRAMES = 20
 FRAME_FEATURE_COUNT = FEATURE_COUNT + 2  # hand shape, plus the wrist's path
 # Dynamic boundaries and rejection rules are versioned separately from static letters.

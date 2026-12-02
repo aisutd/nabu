@@ -89,7 +89,10 @@ class WordExercise:
             self.result = "complete" if len(self.matched) == len(self.targets) else "incomplete"
 
     def snapshot(self):
+        # Fingerspelling drafts also report what was read and a "Did you mean" name.
+        spelling = self.spelling.suggestion() if self.spelling else None
         return {
+            "spelling": spelling,
             "session_id": self.session_id, "exercise_id": self.exercise_id,
             "phase": "submitted" if self.result is not None else "signing",
             "words": [

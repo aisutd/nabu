@@ -69,6 +69,7 @@ class SpellingAttempt:
     def __init__(self, target, already_held=None):
         self.target = target
         self.columns = []
+        self.best_letters = []
         self.held = already_held
         self.frames = deque(maxlen=LETTER_HOLD_FRAMES)
         self.overflow = False
@@ -88,12 +89,25 @@ class SpellingAttempt:
         self.frames.clear()
         if len(self.columns) < len(self.target) + MAX_SPELLING_EDITS:
             self.columns.append(stable)
+            self.best_letters.append(self.held)
         else:
             self.overflow = True
 
     def release(self):
         self.held = None
         self.frames.clear()
+
+    def suggestion(self):
+        """What the camera read, plus the prompted name when the reading is close but not it.
+
+        A letter that only looked like the target (R for U) still shows as read, so the
+        learner can see why the app suggests the name.
+        """
+        primary = "".join(self.best_letters)
+        close = bool(self.columns) and spelling_distance(self.columns, self.target) <= (
+            MAX_SPELLING_EDITS)
+        did_you_mean = self.target if close and primary != self.target else None
+        return {"primary": primary, "did_you_mean": did_you_mean}
 
     def accepts(self, allowance):
         return (bool(self.columns) and not self.overflow
