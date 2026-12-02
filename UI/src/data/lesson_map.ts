@@ -163,6 +163,14 @@ export function searchLessons(query: string, bands?: RankBand[]): MapLesson[] {
 // Pixel spacing from the brand kit's ziggurat demo. Heights are measured up from the
 // bottom of the track, because lesson 1 sits at the bottom and learners climb up.
 export const climbSpacing = { levelGap: 84, tierGap: 70, padBottom: 100, padTop: 150 }
+
+export function climbViewportMarker(height: number, viewportHeight: number, scrollTop: number): number {
+  const fromBottom = Math.max(0, height - viewportHeight - scrollTop)
+  const fromCenter = fromBottom + viewportHeight / 2
+  const nearTop = height - 2 * scrollTop - climbSpacing.padTop
+  const nearBottom = 2 * fromBottom + climbSpacing.padBottom
+  return Math.min(Math.max(fromCenter, nearTop), nearBottom)
+}
 // How far tiles swing from the middle, as a % of the track width. The same on every rank and
 // screen size (owner's call, 2026-11-30: an evenly spaced climb reads better than one that
 // narrows toward the top), and small enough to leave room for a tile's card at 320px.
@@ -209,8 +217,7 @@ export function tierAt(tiers: ClimbTier[], height: number): { index: number; wit
 // so a rank shown as a trophy could vanish on a replay. A position just moves the bar.
 export type ClimbPosition = { band: RankBand; rankCount: number; done: number; total: number; nextRankName?: string; allDone: boolean }
 
-export function climbPosition(progress: Record<string, LessonProgress | undefined>, nextLessonId?: string): ClimbPosition {
-  const bands = buildLessonMap()
+export function climbPosition(progress: Record<string, LessonProgress | undefined>, nextLessonId?: string, bands = accessBands): ClimbPosition {
   const rankCount = englishRanksV1.length
   const holdsNext = bands.findIndex((band) => nextLessonId !== undefined && band.lessonIds.includes(nextLessonId))
   // An unknown next lesson falls back to the first rank with something left to do.

@@ -7,7 +7,10 @@ import useTimeAway from '../../hooks/use_time_away'
 import WeeklyProgress from '../../components/learner/WeeklyProgress'
 import { learningDashboard } from '../../data/learner_dashboard'
 import useLearnerPreferences from '../../hooks/use_learner_preferences'
-import { courseLessonHref, courseNames } from '../../data/courses'
+import { courseLessonHref } from '../../data/courses'
+import type { SpokenCourse } from '../../data/courses'
+import { nextRankedLesson } from '../../data/course_ranks'
+import { readLedger } from '../../data/clay'
 import useLessonProgress from '../../hooks/use_lesson_progress'
 
 // Each skill belongs to one course, matching the sidebar: the switch decides what's offered.
@@ -16,6 +19,16 @@ const practices = [
   { title: 'Pronunciation', href: '#/pronunciation', symbol: 'Aa', description: 'Listen, repeat, and play back your take.', accent: 'bg-info/15 text-info', courses: ['english', 'spanish', 'french'] },
   { title: 'Handwriting', href: '#/handwriting', symbol: '✎', description: 'Compare your handwriting with a reference glyph.', accent: 'bg-primary/10 text-primary', courses: ['english'] },
 ]
+
+function SpokenHomeProgress({ course, timeAway }: {
+  course: Exclude<SpokenCourse, 'english'>
+  timeAway: ReturnType<typeof useTimeAway>
+}) {
+  const { progress } = useLessonProgress(course)
+  const next = nextRankedLesson(course, progress, readLedger().claimed)
+  return <HomeProgressCard course={course} progress={progress} next={next}
+    mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={[]} />
+}
 
 export default function HomePage() {
   const { progress } = useLessonProgress()
@@ -46,10 +59,7 @@ export default function HomePage() {
       {course === 'asl'
         ? <AslProgressCard progress={aslProgress} mood={timeAway.mood} />
         : course === 'english' ? <HomeProgressCard progress={progress} next={next} mood={timeAway.mood} daysAway={timeAway.daysAway} hasPractised={timeAway.hasPractised} refreshLessons={timeAway.refreshLessons} />
-        : <a href={courseLessonHref(course, '')} className="block rounded-xl border bg-card p-5 shadow-card hover:bg-secondary">
-          <strong className="font-heading text-2xl">{courseNames[course]} lessons</strong>
-          <p className="mt-2 text-muted-foreground">Climb the lesson map and practice everyday phrases.</p>
-        </a>}
+        : <SpokenHomeProgress key={course} course={course} timeAway={timeAway} />}
       <section aria-labelledby="practice-heading">
         <h2 id="practice-heading" className="mb-3 text-2xl font-semibold">Practice a skill</h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -65,7 +75,7 @@ export default function HomePage() {
       </section>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <WeeklyProgress week={dashboard.week} activity={dashboard.activity} count={dashboard.weekDays} today={dashboard.today} />
-        <a href="#/lesson" className="flex flex-col justify-center rounded-xl border bg-primary/10 p-5 hover:bg-primary/15 sm:p-6">
+        <a href={courseLessonHref(course, '')} className="flex flex-col justify-center rounded-xl border bg-primary/10 p-5 hover:bg-primary/15 sm:p-6">
           <strong className="font-heading text-2xl">Explore lessons <span aria-hidden="true">→</span></strong>
           <span className="mt-2 text-sm">Browse the full learning path.</span>
         </a>

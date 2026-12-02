@@ -70,6 +70,15 @@ test('Spanish and French share the ranked climb and keep rank progress independe
     assert.deepEqual(plain(bands.flatMap(({ lessonIds }) => lessonIds)), plain(courses.courseLessons(course).map(({ id }) => id)))
     assert.ok(courses.courseLessons(course).every(({ questions }) => questions.every(({ kind }) => kind !== 'handwriting')))
     const [first, second] = bands
+    const layout = lessonMap.climbLayout(bands)
+    const viewport = 1100
+    const marker = lessonMap.climbViewportMarker(layout.height, viewport, layout.height - viewport)
+    assert.equal(lessonMap.tierAt(layout.tiers, marker).index, 0)
+    const topMarker = lessonMap.climbViewportMarker(layout.height, viewport, 0)
+    assert.equal(lessonMap.tierAt(layout.tiers, topMarker).index, 6)
+    const position = lessonMap.climbPosition({}, first.lessonIds[0], bands)
+    assert.equal(position.band.number, 1)
+    assert.equal(position.total, first.lessonIds.length)
     const checkpoint = first.lessonIds.at(-1)
     const firstUnfinished = lessonMap.firstUnfinishedRank({}, {}, bands)
     assert.equal(lessonMap.rankPrerequisite(second.lessonIds[0], firstUnfinished, bands)?.name, first.name)

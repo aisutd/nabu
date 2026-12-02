@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ProgressMap } from '../../data/lesson_progress'
-import { bandCompletedCount, climbLayout, climbSpacing, englishRanksV1, rankPrerequisite, tierAt } from '../../data/lesson_map'
+import { bandCompletedCount, climbLayout, climbSpacing, climbViewportMarker, englishRanksV1, rankPrerequisite, tierAt } from '../../data/lesson_map'
 import type { RankBand } from '../../data/lesson_map'
 import { courseLessonHref } from '../../data/courses'
 import type { SpokenCourse } from '../../data/courses'
@@ -86,7 +86,7 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
   const reducedMotion = useLearnerPreferences().reducedMotion || systemReducedMotion
   const bands = rankedBands[course]
   const lessonTotal = bands.reduce((sum, band) => sum + band.total, 0)
-  const layout = climbLayout(bands)
+  const layout = useMemo(() => climbLayout(bands), [bands])
   const scroller = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
   const [tierIndex, setTierIndex] = useState(0)
@@ -104,13 +104,12 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     if (fillOrders.size) saveFillShown([...new Set([...readFillShown(), ...fillOrders.keys()])])
   }, [fillOrders])
 
-  // Use the middle of the view except near the top, where a short final rank can sit above it.
+  // Shift the banner marker toward the ends so short ranks stay reachable in tall viewports.
   const updateClimb = useCallback(() => {
     frame.current = 0
     const panel = scroller.current
     if (!panel) return
-    const markerOffset = Math.min(panel.clientHeight / 2, panel.scrollTop + climbSpacing.padTop)
-    const marker = layout.height - (panel.scrollTop + markerOffset)
+    const marker = climbViewportMarker(layout.height, panel.clientHeight, panel.scrollTop)
     const { index, within } = tierAt(layout.tiers, marker)
     const blend = reducedMotion ? 0 : Math.round(within * maxBlendPercent)
     const from = kilnNumber(index)
@@ -148,7 +147,13 @@ export default function LessonMap({ course, unfinished, progress, recommendedId,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => { updateClimb() }, [updateClimb])
+  useEffect(() => {
+    const panel = scroller.current
+    if (!panel) return
+    const observer = new ResizeObserver(updateClimb)
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [updateClimb])
 
   // A tap or click anywhere outside the open tile and its card closes the card.
   useEffect(() => {
